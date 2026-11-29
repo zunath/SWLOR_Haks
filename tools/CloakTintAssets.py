@@ -126,6 +126,12 @@ def shader_text():
     source = (ROOT / "sw_shader/fs_plt_tinter.shd").read_text()
     for old, new in BASE_LEVEL_READS:
         source = replace_once(source, old, new)
+    # Cloaks use their own coverage below and have no Armored Shirt side panels.
+    source = replace_once(source, "uniform float restoreLeather2Shadows;\n", "")
+    source, removed = re.subn(r"(?m)^        if \(restoreLeather2Shadows [^\n]+\n"
+                              r"        \{\n[^{}]*?^        \}\n", "", source)
+    if removed != 1:
+        raise ValueError("Expected one Armored Shirt shadow block in fs_plt_tinter.shd")
     # The opaque texture0 placeholder makes NWN select NO_DISCARD. Keep palette
     # cutouts active even when inc_common would otherwise erase discard calls.
     source = replace_once(source, '#include "inc_standard"',
@@ -179,8 +185,9 @@ vec4 SampleCloakTint(vec2 uv)
                           "        // colors whose nearest swatch changes no longer flip between the metal\n"
                           "        // palette's shiny (0.5) and painted (0.8) rows, which turned dark metal\n"
                           "        // grey or silver.\n"
-                          "        float firstAlpha = texture2D(texUnit10,\n"
-                          "            vec2(paletteU, (paletteBase + 0.5) / 2048.0), -10.0).a;\n"
+                          "        float firstRow = (paletteBase + 0.5) / 2048.0;\n"
+                          "        vec4 firstShade = texture2D(texUnit10, vec2(paletteU, firstRow), -10.0);\n"
+                          "        float firstAlpha = firstShade.a;\n"
                           "        float environmentAlpha = firstAlpha + (swatchShade.a - firstAlpha) *\n"
                           "            clamp((8.0 - distance(decodedRgb, swatchMidpoint) * 255.0) / 7.5, 0.0, 1.0);\n",
                           "        // Cutout cloaks keep the layer's first palette row as their coverage, and\n"
