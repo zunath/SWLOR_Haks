@@ -69,6 +69,9 @@ TINT_MAPPED_FRAGMENT_SHADER = "fs_plt_tinter_nm"
 TINT_HAIR_MAPPED_FRAGMENT_SHADER = "fs_plt_hair_nm"
 # Restore native color filtering only for reported dye edge regressions.
 SMOOTH_TINT_MATERIALS = frozenset({"helm_053", "helm_287", "pfh0_neck267", "pmh0_neck267"})
+ARMORED_SHIRT_MATERIALS = frozenset(
+    f"p{gender}h0_chest{style}" for gender in ("m", "f") for style in (154, 155, 156, 157)
+)
 # Republic Trooper and Havoc specular/roughness maps replace the palette's metal
 # reflectance, so dyed metal renders as a pale, nonmetallic sheen. Unbind them and
 # keep the normal and illumination maps; the palette then drives metal like every
@@ -1725,13 +1728,13 @@ def material_profile_signature(source: str, profile: tuple[str, list[str]] | Non
         # Unbinding palette specular maps must not rename scoped aliases either.
         text = tint_material_text(mtr_path(source), source, "mask", 1, 1, source, profile,
                                   keep_palette_specular_maps=True)
-        # Edge filtering is a per-source opt-in; it must not rename scoped aliases.
-        # Neither may the ProgFX coat binding that every material shares.
+        # Per-material rendering options and the shared ProgFX coat must not rename scoped aliases.
         _PROFILE_SIGNATURES[key] = tuple(sorted(
             (directive, " ".join(line.split()).lower())
             for line in text.splitlines()
             if (directive := mtr_directive_key(line)) is not None
-            and directive != ("parameter", "float", "smoothtintedges")
+            and directive not in {("parameter", "float", "smoothtintedges"),
+                                  ("parameter", "float", "restoreleather2shadows")}
             and directive not in PROGFX_COAT_DIRECTIVES
             and not re.match(r"^\s*texture\d+\s+null\s*$", line, re.IGNORECASE)
         ))
@@ -2515,7 +2518,7 @@ def tint_material_text(
     )
     replaced = re.compile(
         r"^\s*(?:customshaderFS|texture0|texture7|texture8|texture9|texture10|"
-        r"parameter\s+(?:float|int)\s+(?:tintMapWidth|tintMapHeight|smoothTintEdges|useTexture1Alpha|useTexture9Alpha|useNativePalette|useAuthoredDiffuse|progFxCoat|"
+        r"parameter\s+(?:float|int)\s+(?:tintMapWidth|tintMapHeight|smoothTintEdges|restoreLeather2Shadows|useTexture1Alpha|useTexture9Alpha|useNativePalette|useAuthoredDiffuse|progFxCoat|"
         + tint_row_parameter_pattern
         + "|"
         + tint_color_parameter_pattern
@@ -2570,6 +2573,8 @@ def tint_material_text(
         lines.append("parameter float useAuthoredDiffuse 1.0")
     if smooth_edges:
         lines.append("parameter float smoothTintEdges 1.0")
+    if material.lower() in ARMORED_SHIRT_MATERIALS:
+        lines.append("parameter float restoreLeather2Shadows 1.0")
     if uses_texture1_alpha:
         lines.append("parameter float useTexture1Alpha 1.0")
     if texture9_alpha:
