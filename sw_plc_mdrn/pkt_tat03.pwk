@@ -1,52 +1,45 @@
-# Exported from NWmax 0.8 b60 at 13/01/2010 21:40:50
-# pwk file
-#
-#NWmax PWKMESH  ASCII
-node trimesh PWK
+# Placeable collision for pkt_tat03, generated from its rendered geometry.
+# Footprint: geometry 1.1-2.0 m above the origin, enclosed space filled;
+# it rises from -0.5 m to the highest geometry above it. A base below that is
+# followed in slabs (-0.5 to -2, -2 to -6, below -6 m) for raised placements. All faces nonwalkable.
+#NWmax PWKMESH ASCII
+node trimesh pwk
   parent pkt_tat03_pwk
   position 0.0 0.0 0.0
   orientation 1.0 0.0 0.0 0.0
-  wirecolor 0.541176 0.0313726 0.431373 
   bitmap NULL
-  verts 9
-    -0.373845 -0.204931 0.0
-    -0.1879 -0.557463 0.0
-    0.287905 -0.353778 0.0
-    -0.495273 0.293844 0.0
-    0.0 0.0 0.0
-    0.589516 0.0 0.0
-    -0.311173 0.403849 0.0
-    0.0 0.428335 0.0
-    0.248735 0.348414 0.0
-  faces 8
-    3 0 4  1  9 6 10  7
-    1 4 0  1  7 10 6  7
-    4 1 5  1  10 7 11  7
-    2 5 1  1  8 11 7  7
-    6 3 7  1  12 9 13  7
-    4 7 3  1  10 13 9  7
-    7 4 8  1  13 10 14  7
-    5 8 4  1  11 14 10  7
-  tverts 15
-    0.0 0.0 0
-    0.5 0.0 0
-    1.0 0.0 0
-    0.0 0.0 0
-    0.5 0.0 0
-    1.0 0.0 0
-    0.0 0.0 0
-    0.5 0.0 0
-    1.0 0.0 0
-    0.0 0.5 0
-    0.5 0.5 0
-    1.0 0.5 0
-    0.0 1.0 0
-    0.5 1.0 0
-    1.0 1.0 0
+  verts 10
+    -0.6 0.15 -0.5
+    -0.3 -0.6 -0.5
+    0.6 -0.15 -0.5
+    0.3 0.45 -0.5
+    -0.6 0.45 -0.5
+    -0.6 0.15 6.5754
+    -0.3 -0.6 6.5754
+    0.6 -0.15 6.5754
+    0.3 0.45 6.5754
+    -0.6 0.45 6.5754
+  faces 16
+    9 5 6 1 0 0 0 7
+    1 0 4 1 0 0 0 7
+    9 6 7 1 0 0 0 7
+    2 1 4 1 0 0 0 7
+    7 8 9 1 0 0 0 7
+    4 3 2 1 0 0 0 7
+    0 1 6 1 0 0 0 7
+    0 6 5 1 0 0 0 7
+    1 2 7 1 0 0 0 7
+    1 7 6 1 0 0 0 7
+    2 3 8 1 0 0 0 7
+    2 8 7 1 0 0 0 7
+    3 4 9 1 0 0 0 7
+    3 9 8 1 0 0 0 7
+    4 0 5 1 0 0 0 7
+    4 5 9 1 0 0 0 7
 endnode
 node dummy t03_pwk_use01
   parent pkt_tat03_pwk
   position -0.203546 -0.7 0.0
   orientation 1.0 0.0 0.0 0.0
-  wirecolor 0.345098 0.780392 0.882353 
+  wirecolor 0.345098 0.780392 0.882353
 endnode
