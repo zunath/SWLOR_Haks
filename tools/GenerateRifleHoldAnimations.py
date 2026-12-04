@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Retarget the rifle hold clips so every playable body supports rifles under the barrel.
+"""Retarget the rifle hold clips so every playable body supports rifles under the barrel,
+and the one-pistol shot (`bowshot`) so every body's support hand cups the firing fist.
 
 A rifle hangs from the firing hand's weapon hook (`rhand`), so one rigid model can
 sit correctly only for the hands it was fitted to. Every body plays the same
@@ -11,8 +12,14 @@ palm about 6 cm beside the barrel, touching it only with the fingertips, so the 
 is his palm moved by `SUPPORT_OFFSETS` in weapon space until it sits centred under the
 barrel. The male human gets a bank like every other body.
 
+The pistol shot is the same problem with a one-handed weapon: the clip brings the
+support hand to the male human's fist, so narrower female shoulders carry it past the
+fist (the forearms cross) and the female dwarf and half-orc frames leave it beside the
+pistol. Its target is the male human's support palm unmoved (`SUPPORT_OFFSETS`), and it
+follows each body's pistol move (`PISTOL_MOVES`) rather than the rifle move.
+
 For each body this writes a small animation bank, spliced between the body
-root and the supermodel it inherited from, holding only those three clips: every
+root and the supermodel it inherited from, holding only those four clips: every
 node and track of the clip the body resolved before, copied from the compiled data, with the
 support arm re-solved by two-bone IK so the support palm reaches the target
 contact on the weapon, keeping this body's own palm orientation. Bones are only
@@ -64,6 +71,10 @@ SUPPORT_OFFSETS = {
     "xbowr": np.array([0.0454, -0.007, 0.04]),
     "xbowrdy": np.array([-0.0787, -0.0136, 0.0]),
     "xbowshot": np.array([-0.0787, -0.0136, 0.0]),
+    # The one-pistol shot (the server's `PistolAnimationRemap`) cups the firing fist with the
+    # support hand exactly where the male human's sits; narrower female shoulders otherwise
+    # carry the support hand past the fist so the forearms cross.
+    "bowshot": np.zeros(3),
 }
 # Weapon-space move (metres) the server gives a rifle held by each body so its handle sits
 # in that body's firing hand: `WeaponHandFit.RifleMove` of the body's right-hand entry in
@@ -81,7 +92,29 @@ WEAPON_MOVES = {
     "pmz0": (0.0224, -0.0070, -0.0109),
     "pfz0": (0.0224, -0.0070, -0.0109),
 }
-CLIPS = ("xbowr", "xbowrdy", "xbowshot")
+# Weapon-space move (metres) the server gives a pistol held in each body's firing hand: the
+# body's right-hand entry in `WeaponHandFitCatalog.Bodies`, unchanged (`WeaponGripFit.py check`).
+PISTOL_MOVES = {
+    "pfh0": (0.004, -0.007, 0.006),
+    "pme0": (-0.005, 0.002, -0.002),
+    "pfe0": (-0.001, 0.009, -0.007),
+    "pmd0": (0.005, -0.003, -0.008),
+    "pfd0": (0.013, -0.01, 0.008),
+    "pmo0": (0.008, -0.004, -0.015),
+    "pfo0": (0.015, -0.012, 0.013),
+    "pmz0": (0.025, 0.0, -0.01),
+    "pfz0": (0.025, 0.0, -0.01),
+}
+RIFLE_CLIPS = ("xbowr", "xbowrdy", "xbowshot")
+PISTOL_CLIPS = ("bowshot",)
+# The left-hand torch layer keys the arm against the torso, and the female idle (`a_fa`
+# `pause1`) turns the torso about 23 degrees to the right, so the torch crossed in front of
+# the body and leaned away. Bodies whose idle torso differs from the male human's get a copy
+# whose upper arm takes that difference back, holding the torch as he does when standing.
+TORCH_CLIPS = ("torchl",)
+TORCH_IDLE = "pause1"
+TORCH_TURN_LIMIT = 2.0  # degrees of idle torso difference below which a body keeps the shared layer
+CLIPS = RIFLE_CLIPS + PISTOL_CLIPS + TORCH_CLIPS
 # Playable appearance families (racialtypes.2da PlayerRace rows), normal and large phenotype.
 BODIES = ("pmh0", "pfh0", "pfh2", "pfe0", "pfe2", "pfd0", "pfd2", "pfo0", "pfo2", "pfz0",
           "pme0", "pme2", "pmd0", "pmd2", "pmo0", "pmo2", "pmz0")
@@ -98,8 +131,9 @@ def bank_name(body: str) -> str:
     return BANK_PREFIX + body
 
 
-def weapon_move(body: str) -> np.ndarray:
-    return np.array(WEAPON_MOVES.get(body, (0.0, 0.0, 0.0)))
+def weapon_move(body: str, clip: str = RIFLE_CLIPS[0]) -> np.ndarray:
+    moves = PISTOL_MOVES if clip in PISTOL_CLIPS else WEAPON_MOVES
+    return np.array(moves.get(body, (0.0, 0.0, 0.0)))
 
 
 def hand_shape(body: str) -> str:
@@ -431,6 +465,7 @@ def solve(library: Library, body: str, clip: str) -> dict:
     palm_shift = translate_fit(palm, reference_palm)
     palm_shift[1] += top_offset(reference_palm, palm + palm_shift)
     tracks = {name: [] for name in ARM}
+    targets = {}
     report = []
     override = None
     for time in key_times(reference_owner.clips[clip], source.clips[clip]):
@@ -439,7 +474,7 @@ def solve(library: Library, body: str, clip: str) -> dict:
         cache = {}
         weapon = rig.world(HOOK, time, override, cache)
         want = LB.copy()
-        want[:3, 3] = LR[:3, 3] + SUPPORT_OFFSETS[clip] + LB0[:3, 3] + palm_shift - LR0[:3, 3] + weapon_move(body)
+        want[:3, 3] = LR[:3, 3] + SUPPORT_OFFSETS[clip] + LB0[:3, 3] + palm_shift - LR0[:3, 3] + weapon_move(body, clip)
         target = weapon @ want
         W1, W2, W3 = (rig.world(name, time, override, cache) for name in ARM)
         torso = rig.world(rig.nodes[rig.nodes[rig.index[ARM[0]]][1]][0], time, override, cache)
@@ -462,10 +497,140 @@ def solve(library: Library, body: str, clip: str) -> dict:
         tracks["lbicep_g"].append((time, None, matrix_quat(torso[:3, :3].T @ R1)))
         tracks["lforearm_g"].append((time, None, matrix_quat(R1.T @ R2)))
         tracks["lhand_g"].append((time, None, matrix_quat(R2.T @ R3)))
+        targets[round(time, 6)] = target
         report.append(dict(time=time, short_mm=(distance - clamped) * 1000,
                            shoulder=angle_degrees(D1), elbow=angle_degrees(D2)))
+    if clip in PISTOL_CLIPS:
+        tracks = own_key_tracks(rig, source.clips[clip], tracks, targets)
+        report.append(dict(time=-1.0, short_mm=0.0, shoulder=0.0, elbow=0.0,
+                           miss_mm=own_key_miss(rig, tracks, targets) * 1000))
     return dict(body=body, clip=clip, owner=owner, source=source, tracks=tracks, report=report,
                 hook_shift=hook_shift, palm_shift=palm_shift)
+
+
+def own_key_tracks(rig: Rig, clip, tracks: dict, targets: dict) -> dict:
+    """The solved support arm keyed only at each joint's own times in the inherited clip.
+
+    Robe banks carry a copy of the clip and take the new arm in place, so its keys must stay
+    where they were. The pistol shot keys the upper arm only at its ends, which cannot follow
+    the recoil, so those keys are refined (damped least squares) to keep the wrist nearest its
+    target over the whole clip; at each forearm key the forearm is aimed at the target from the
+    upper arm the engine interpolates, and the hand is turned to it.
+    """
+    own = {name: list(controllers[20][0]) for name, _, _, controllers, _ in clip[1]
+           if name in ARM and 20 in controllers}
+    if set(own) != set(ARM):
+        raise ValueError("The clip must key every support arm joint")
+    solved = {name: {round(time, 6): q for time, _, q in rows} for name, rows in tracks.items()}
+    upper = [quat_matrix(solved[ARM[0]][round(time, 6)]) for time in own[ARM[0]]]
+
+    def build(x):
+        rows = [(time, None, matrix_quat(m @ rotation_vector(x[3 * i:3 * i + 3])))
+                for i, (time, m) in enumerate(zip(own[ARM[0]], upper))]
+        return arm_from_upper(rig, own, solved, rows, targets)
+
+    def residual(x):
+        return wrist_offsets(rig, build(x), targets).ravel()
+
+    x = np.zeros(3 * len(upper))
+    current = residual(x)
+    damping = 1e-3
+    for _ in range(30):
+        jacobian = np.stack([(residual(x + step) - current) / 1e-4
+                             for step in np.eye(len(x)) * 1e-4], axis=1)
+        normal = jacobian.T @ jacobian
+        delta = np.linalg.solve(normal + damping * np.diag(np.diag(normal) + 1e-9), -jacobian.T @ current)
+        candidate = residual(x + delta)
+        if candidate @ candidate < current @ current:
+            x, current, damping = x + delta, candidate, damping * 0.3
+            if np.linalg.norm(delta) < 1e-6:
+                break
+        else:
+            damping *= 10
+            if damping > 1e6:
+                break
+    return build(x)
+
+
+def rotation_vector(v) -> np.ndarray:
+    angle = np.linalg.norm(v)
+    if angle < 1e-12:
+        return np.eye(3)
+    k = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]]) / angle
+    return np.eye(3) + math.sin(angle) * k + (1 - math.cos(angle)) * k @ k
+
+
+def wrist_offsets(rig: Rig, tracks: dict, targets: dict) -> np.ndarray:
+    curves = {name: ([row[0] for row in rows], [row[2] for row in rows]) for name, rows in tracks.items()}
+    result = []
+    for time, target in sorted(targets.items()):
+        override = {name: {"rotation": sample(curve, time, True)} for name, curve in curves.items()}
+        result.append(rig.world(ARM[2], time, override, {})[:3, 3] - target[:3, 3])
+    return np.array(result)
+
+
+def arm_from_upper(rig: Rig, own: dict, solved: dict, upper_rows: list, targets: dict) -> dict:
+    """The forearm and hand keyed at their own times, reaching from the given upper arm keys."""
+    result = {ARM[0]: upper_rows}
+    curve = lambda name: ([row[0] for row in result[name]], [row[2] for row in result[name]])
+    result[ARM[1]] = []
+    for time in own[ARM[1]]:
+        override = {ARM[0]: {"rotation": sample(curve(ARM[0]), time, True)},
+                    ARM[1]: {"rotation": solved[ARM[1]][round(time, 6)]}}
+        cache = {}
+        W1, W2, W3 = (rig.world(name, time, override, cache) for name in ARM)
+        elbow = W2[:3, 3]
+        aim = rotation_between(W3[:3, 3] - elbow, targets[round(time, 6)][:3, 3] - elbow)
+        result[ARM[1]].append((time, None, matrix_quat(W1[:3, :3].T @ aim @ W2[:3, :3])))
+    result[ARM[2]] = []
+    for time in own[ARM[2]]:
+        override = {ARM[0]: {"rotation": sample(curve(ARM[0]), time, True)},
+                    ARM[1]: {"rotation": sample(curve(ARM[1]), time, True)}}
+        W2 = rig.world(ARM[1], time, override, {})
+        result[ARM[2]].append((time, None, matrix_quat(W2[:3, :3].T @ targets[round(time, 6)][:3, :3])))
+    return result
+
+
+def own_key_miss(rig: Rig, tracks: dict, targets: dict) -> float:
+    """Largest distance (metres) between the support wrist and its target at any solved time."""
+    return float(np.linalg.norm(wrist_offsets(rig, tracks, targets), axis=1).max())
+
+
+def torso_frame(library: Library, body: str, clip: str, start: str | None = None) -> np.ndarray:
+    _, owner = library.clip(body, clip, start)
+    data = library.data(body)
+    return Rig(skeleton_nodes(data), owner.clips[clip], animation_scale(data)).world("torso_g", 0.0)[:3, :3]
+
+
+def torch_turn(library: Library, body: str) -> np.ndarray:
+    """Torso-space turn that makes this body's idle torso the male human's."""
+    reference = torso_frame(library, REFERENCE, TORCH_IDLE, library.inherited_parent(REFERENCE))
+    return torso_frame(library, body, TORCH_IDLE).T @ reference
+
+
+def body_clips(library: Library, body: str) -> tuple[str, ...]:
+    """The clips this body's bank holds: the torch layer only where the idle torso is turned."""
+    torch = angle_degrees(torch_turn(library, body)) > TORCH_TURN_LIMIT
+    return RIFLE_CLIPS + PISTOL_CLIPS + (TORCH_CLIPS if torch else ())
+
+
+def solve_torch(library: Library, body: str, clip: str) -> dict:
+    """The torch layer with each upper-arm key turned by the idle torso difference; the rest is copied."""
+    owner, source = library.clip(body, clip, library.inherited_parent(body))
+    turn = torch_turn(library, body)
+    tracks = {}
+    for name, _, _, controllers, _ in source.clips[clip][1]:
+        if name in ARM and 20 in controllers:
+            times, values = controllers[20]
+            rows = [quat_matrix(q) for q in values]
+            if name == ARM[0]:
+                rows = [turn @ m for m in rows]
+            tracks[name] = [(time, None, matrix_quat(m)) for time, m in zip(times, rows)]
+    if set(tracks) != set(ARM):
+        raise ValueError(f"{body}/{clip}: the torch layer must key every arm joint")
+    return dict(body=body, clip=clip, owner=owner, source=source, tracks=tracks,
+                report=[dict(time=0.0, short_mm=0.0, shoulder=angle_degrees(turn), elbow=0.0)],
+                hook_shift=np.zeros(3), palm_shift=np.zeros(3))
 
 
 def body_rig(library: Library, body: str, clip: str) -> Rig:
@@ -483,7 +648,7 @@ def placement_error(library: Library, body: str, clip: str) -> tuple[np.ndarray,
     HB, LB = rig.hand_frames(0.0)
     reference_palm = placed(LR, hand_points(library, REFERENCE, "l"))
     # Compare in the reference's stock frame, as solve() does, so the top-surface grid matches.
-    palm = placed(LB, hand_points(library, hand_shape(body), "l")) - SUPPORT_OFFSETS[clip] - weapon_move(body)
+    palm = placed(LB, hand_points(library, hand_shape(body), "l")) - SUPPORT_OFFSETS[clip] - weapon_move(body, clip)
     palm_shift = translate_fit(palm, reference_palm)
     palm_shift[1] = top_offset(reference_palm, palm)
     fist_shift = translate_fit(placed(HB, hand_points(library, hand_shape(body), "r")),
@@ -619,9 +784,18 @@ def spliced_root(library: Library, body: str) -> bytes:
 def generate(library: Library) -> dict[Path, bytes]:
     outputs = {}
     for body in BODIES:
-        results = [solve(library, body, clip) for clip in CLIPS]
+        results = [(solve_torch if clip in TORCH_CLIPS else solve)(library, body, clip)
+                   for clip in body_clips(library, body)]
         for result in results:
             worst = max(result["report"], key=lambda r: r["short_mm"])
+            miss = [r["miss_mm"] for r in result["report"] if "miss_mm" in r]
+            if miss:
+                print(f"{body} {result['clip']:8s} support wrist within {miss[0]:.1f} mm of its target "
+                      "between the inherited keys", flush=True)
+            if result["clip"] in TORCH_CLIPS:
+                print(f"{body} {result['clip']:8s} from {result['owner']:16s} upper arm turned "
+                      f"{worst['shoulder']:.1f} degrees to the male human's idle torso", flush=True)
+                continue
             print(f"{body} {result['clip']:8s} from {result['owner']:16s} support "
                   f"{np.round(result['palm_shift'] * 1000, 1)} mm, firing fist offset kept "
                   f"{np.round(result['hook_shift'] * 1000, 1)} mm, "
@@ -653,7 +827,7 @@ def restore_inherited_tracks(library: Library, body: str) -> bytes:
     """
     data = bytearray(library.data(bank_name(body)))
     bank = Model(bytes(data))
-    for clip in CLIPS:
+    for clip in [clip for clip in CLIPS if clip in bank.clips]:
         _, source = library.clip(body, clip, library.inherited_parent(body))
         ours_nodes, their_nodes = bank.clips[clip][1][1:], source.clips[clip][1][1:]
         if [(n[0], n[1]) for n in ours_nodes] != [(n[0], n[1]) for n in their_nodes]:
@@ -701,15 +875,18 @@ def arm_rotations(data: bytes, clip: str) -> dict[str, tuple[int, int, int, int]
     return tracks
 
 
-def copy_arm_rotations(bridge: bytearray, before: bytes, after: bytes, where: str) -> int:
-    """Replace a robe bank's copy of the support arm in every rifle clip; returns the clips that changed.
+def copy_arm_rotations(bridge: bytearray, before: bytes | dict[str, bytes], after: bytes, where: str) -> int:
+    """Replace a robe bank's copy of the support arm in every retargeted clip; returns the clips that changed.
 
-    The copy must still be the bank the robes were built against (`before`), so nothing else is overwritten.
+    The copy must still be the bank the robes were built against (`before`, or per clip the model that
+    owned it then), so nothing else is overwritten.
     Compiling a bridge moves copied quaternions by a float ULP, hence the tolerance.
     """
     changed = 0
-    for clip in CLIPS:
-        ours, old, new = arm_rotations(bridge, clip), arm_rotations(before, clip), arm_rotations(after, clip)
+    held = Model(bytes(after)).clips
+    for clip in [clip for clip in CLIPS if clip in held]:
+        baseline = before[clip] if isinstance(before, dict) else before
+        ours, old, new = arm_rotations(bridge, clip), arm_rotations(baseline, clip), arm_rotations(after, clip)
         differs = False
         for name in ARM:
             (rows, times, values, columns), (old_rows, old_times, old_values, _) = ours[name], old[name]
@@ -717,20 +894,27 @@ def copy_arm_rotations(bridge: bytearray, before: bytes, after: bytes, where: st
             if (rows, columns) != (old_rows, 4) or (new_rows, new_columns) != (rows, 4):
                 raise ValueError(f"{where}/{clip}/{name}: the robe copy and the rifle banks key this joint differently")
             key_times = bytes(bridge[times:times + rows * 4])
-            if key_times != before[old_times:old_times + rows * 4] or key_times != after[new_times:new_times + rows * 4]:
+            if key_times != baseline[old_times:old_times + rows * 4] or key_times != after[new_times:new_times + rows * 4]:
                 raise ValueError(f"{where}/{clip}/{name}: key times differ")
             size = rows * 16
             current = np.frombuffer(bytes(bridge[values:values + size]), "<f4")
             replacement = after[new_values:new_values + size]
             if np.abs(current - np.frombuffer(replacement, "<f4")).max() <= 1e-6:
                 continue  # already carried over
-            if np.abs(current - np.frombuffer(before[old_values:old_values + size], "<f4")).max() > 1e-6:
+            if np.abs(current - np.frombuffer(baseline[old_values:old_values + size], "<f4")).max() > 1e-6:
                 raise ValueError(f"{where}/{clip}/{name}: the robe copy is not the baseline rifle bank's; "
                                  "pass the revision the robes were last built against as --baseline")
             differs = True
             bridge[values:values + size] = replacement
         changed += differs
     return changed
+
+
+def baseline_clips(library: Library, body: str, before: bytes) -> dict[str, bytes]:
+    """Per clip, the model a robe copied it from: the baseline bank, or the inherited owner of a clip it lacked."""
+    held = Model(before).clips
+    return {clip: before if clip in held else library.clip(body, clip, library.inherited_parent(body))[1].data
+            for clip in body_clips(library, body)}
 
 
 def update_robe_banks(library: Library, baseline: str, apply: bool) -> None:
@@ -760,7 +944,7 @@ def update_robe_banks(library: Library, baseline: str, apply: bool) -> None:
         if before == after:
             continue
         bridge = bytearray(generator.owned_animation_bytes(head, manifest, active))
-        clips = copy_arm_rotations(bridge, before, after, head)
+        clips = copy_arm_rotations(bridge, baseline_clips(library, body, before), after, head)
         if not clips:
             continue
         parts = banks.split(bytes(bridge))
@@ -771,7 +955,7 @@ def update_robe_banks(library: Library, baseline: str, apply: bool) -> None:
             if path.read_bytes() != part:
                 outputs[path] = (path.read_bytes(), part)
         records[head] = {**record, "source_sha256": hashlib.sha256(bytes(bridge)).hexdigest()}
-        print(f"{head}: {clips} rifle clips follow {bank_name(body)}", flush=True)
+        print(f"{head}: {clips} retargeted clips follow {bank_name(body)}", flush=True)
     if apply:
         if manifest_path.read_bytes() != manifest_bytes or any(
                 path.read_bytes() != old for path, (old, _) in outputs.items()):
