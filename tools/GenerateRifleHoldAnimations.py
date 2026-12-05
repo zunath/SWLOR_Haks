@@ -110,9 +110,10 @@ PISTOL_CLIPS = ("bowshot",)
 # The left-hand torch layer keys the arm against the torso, and the female idle (`a_fa`
 # `pause1`) turns the torso about 23 degrees to the right, so the torch crossed in front of
 # the body and leaned away. Bodies whose idle torso differs from the male human's get a copy
-# whose upper arm takes that difference back, holding the torch as he does when standing.
+# whose arm is re-solved so that, standing, the torch is held beside the head at his angle.
 TORCH_CLIPS = ("torchl",)
 TORCH_IDLE = "pause1"
+TORCH_ANCHOR = "head_g"
 TORCH_TURN_LIMIT = 2.0  # degrees of idle torso difference below which a body keeps the shared layer
 CLIPS = RIFLE_CLIPS + PISTOL_CLIPS + TORCH_CLIPS
 # Playable appearance families (racialtypes.2da PlayerRace rows), normal and large phenotype.
@@ -614,22 +615,64 @@ def body_clips(library: Library, body: str) -> tuple[str, ...]:
     return RIFLE_CLIPS + PISTOL_CLIPS + (TORCH_CLIPS if torch else ())
 
 
+def torch_rig(library: Library, body: str, layer) -> Rig:
+    """The body in its idle with the torch layer's arm tracks over it, as the engine layers them."""
+    idle = library.clip(body, TORCH_IDLE)[1].clips[TORCH_IDLE]
+    arm = {node[0]: node[3] for node in layer[1] if node[0] in ARM}
+    nodes = [(n[0], n[1], n[2], arm.get(n[0], n[3]), n[4]) for n in idle[1]]
+    data = library.data(body)
+    return Rig(skeleton_nodes(data), (idle[0], nodes), animation_scale(data))
+
+
 def solve_torch(library: Library, body: str, clip: str) -> dict:
-    """The torch layer with each upper-arm key turned by the idle torso difference; the rest is copied."""
+    """The torch layer re-solved so that, standing, this body holds the torch as the male human does.
+
+    The torch hand takes his hand's orientation, and sits off this body's head as his sits off his,
+    scaled by arm length. The layer's own key times are kept so robe banks take it in place.
+    """
     owner, source = library.clip(body, clip, library.inherited_parent(body))
-    turn = torch_turn(library, body)
-    tracks = {}
-    for name, _, _, controllers, _ in source.clips[clip][1]:
-        if name in ARM and 20 in controllers:
-            times, values = controllers[20]
-            rows = [quat_matrix(q) for q in values]
-            if name == ARM[0]:
-                rows = [turn @ m for m in rows]
-            tracks[name] = [(time, None, matrix_quat(m)) for time, m in zip(times, rows)]
-    if set(tracks) != set(ARM):
-        raise ValueError(f"{body}/{clip}: the torch layer must key every arm joint")
-    return dict(body=body, clip=clip, owner=owner, source=source, tracks=tracks,
-                report=[dict(time=0.0, short_mm=0.0, shoulder=angle_degrees(turn), elbow=0.0)],
+    layer = source.clips[clip]
+    _, reference_source = library.clip(REFERENCE, clip, library.inherited_parent(REFERENCE))
+    reference = torch_rig(library, REFERENCE, reference_source.clips[clip])
+    rig = torch_rig(library, body, layer)
+    length = lambda r, t: (np.linalg.norm(r.world(ARM[1], t)[:3, 3] - r.world(ARM[0], t)[:3, 3]) +
+                           np.linalg.norm(r.world(ARM[2], t)[:3, 3] - r.world(ARM[1], t)[:3, 3]))
+    times = {name: list(controllers[20][0]) for name, _, _, controllers, _ in layer[1]
+             if name in ARM and 20 in controllers}
+    if set(times) != set(ARM) or len({tuple(v) for v in times.values()}) != 1:
+        raise ValueError(f"{body}/{clip}: the torch layer must key every arm joint at the same times")
+    tracks = {name: [] for name in ARM}
+    report = []
+    for time in times[ARM[0]]:
+        cache, reference_cache = {}, {}
+        W1, W2, W3 = (rig.world(name, time, None, cache) for name in ARM)
+        M3 = reference.world(ARM[2], time, None, reference_cache)
+        scale = length(rig, time) / length(reference, time)
+        S, E0, P0 = W1[:3, 3], W2[:3, 3], W3[:3, 3]
+        # Placed from the head, so the torch stands beside the face as his does, not in front of it.
+        head, reference_head = rig.world(TORCH_ANCHOR, time, None, cache), reference.world(TORCH_ANCHOR, time, None, reference_cache)
+        P = head[:3, 3] + (M3[:3, 3] - reference_head[:3, 3]) * scale
+        upper, lower = np.linalg.norm(E0 - S), np.linalg.norm(P0 - E0)
+        reach = P - S
+        distance = np.linalg.norm(reach)
+        clamped = min(max(distance, abs(upper - lower) + 1e-4), upper + lower - 1e-4)
+        direction = reach / distance
+        along = (upper * upper - lower * lower + clamped * clamped) / (2 * clamped)
+        radius = math.sqrt(max(0.0, upper * upper - along * along))
+        pole = (E0 - S) - direction * np.dot(E0 - S, direction)
+        pole /= np.linalg.norm(pole)
+        E = S + direction * along + pole * radius
+        D1 = rotation_between(E0 - S, E - S)
+        R1 = D1 @ W1[:3, :3]
+        D2 = rotation_between(D1 @ (P0 - E0), S + direction * clamped - E)
+        R2 = D2 @ D1 @ W2[:3, :3]
+        torso = rig.world(rig.nodes[rig.nodes[rig.index[ARM[0]]][1]][0], time, None, cache)
+        tracks[ARM[0]].append((time, None, matrix_quat(torso[:3, :3].T @ R1)))
+        tracks[ARM[1]].append((time, None, matrix_quat(R1.T @ R2)))
+        tracks[ARM[2]].append((time, None, matrix_quat(R2.T @ M3[:3, :3])))
+        report.append(dict(time=time, short_mm=(distance - clamped) * 1000,
+                           shoulder=angle_degrees(D1), elbow=angle_degrees(D2)))
+    return dict(body=body, clip=clip, owner=owner, source=source, tracks=tracks, report=report,
                 hook_shift=np.zeros(3), palm_shift=np.zeros(3))
 
 
@@ -793,8 +836,8 @@ def generate(library: Library) -> dict[Path, bytes]:
                 print(f"{body} {result['clip']:8s} support wrist within {miss[0]:.1f} mm of its target "
                       "between the inherited keys", flush=True)
             if result["clip"] in TORCH_CLIPS:
-                print(f"{body} {result['clip']:8s} from {result['owner']:16s} upper arm turned "
-                      f"{worst['shoulder']:.1f} degrees to the male human's idle torso", flush=True)
+                print(f"{body} {result['clip']:8s} from {result['owner']:16s} torch arm re-solved to the male "
+                      f"human's idle hold, reach shortfall {worst['short_mm']:.1f} mm", flush=True)
                 continue
             print(f"{body} {result['clip']:8s} from {result['owner']:16s} support "
                   f"{np.round(result['palm_shift'] * 1000, 1)} mm, firing fist offset kept "

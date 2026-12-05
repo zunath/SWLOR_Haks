@@ -103,24 +103,25 @@ class RifleHoldAnimationTests(unittest.TestCase):
                     wrist = rig.hand_frames(time)[1][0, 3] - rifle.weapon_move(body, "bowshot")[0]
                     self.assertLess(wrist, -0.02)
 
-    def test_torch_is_held_at_the_male_humans_angle_in_the_idle(self):
-        def torch(body):
-            idle = self.library.clip(body, rifle.TORCH_IDLE)[1].clips[rifle.TORCH_IDLE]
-            layer = self.library.clip(body, "torchl")[1].clips["torchl"]
-            arm = {node[0]: node[3] for node in layer[1] if node[0] in rifle.ARM}
-            nodes = [(n[0], n[1], n[2], arm.get(n[0], n[3]), n[4]) for n in idle[1]]
-            data = self.library.data(body)
-            rig = rifle.Rig(rifle.skeleton_nodes(data), (idle[0], nodes), rifle.animation_scale(data))
-            return rig.world("lhand", 0.0)[:3, :3]
-        reference = torch(rifle.REFERENCE)
+    def test_torch_is_held_as_the_male_human_holds_it_in_the_idle(self):
+        def hold(body):
+            rig = rifle.torch_rig(self.library, body, self.library.clip(body, "torchl")[1].clips["torchl"])
+            hand = rig.world("lhand_g", 0.0)
+            arm = (np.linalg.norm(rig.world("lforearm_g", 0.0)[:3, 3] - rig.world("lbicep_g", 0.0)[:3, 3]) +
+                   np.linalg.norm(hand[:3, 3] - rig.world("lforearm_g", 0.0)[:3, 3]))
+            return rig.world("lhand", 0.0)[:3, :3], (hand[:3, 3] - rig.world(rifle.TORCH_ANCHOR, 0.0)[:3, 3]) / arm
+        torch, place = hold(rifle.REFERENCE)
         checked = 0
         for body in rifle.BODIES:
             with self.subTest(body=body):
                 try:
-                    held = torch(body)
+                    held, offset = hold(body)
                 except RuntimeError:
                     continue  # The idle lives in stock data.
-                self.assertLess(rifle.angle_degrees(held.T @ reference), 1.0)
+                self.assertLess(rifle.angle_degrees(held.T @ torch), 1.0)
+                if "torchl" in self.library.model(rifle.bank_name(body)).clips:
+                    # Beside the head, as on the male human, not in front of the face.
+                    self.assertLess(np.linalg.norm(offset - place), 0.03)
                 checked += 1
         self.assertGreaterEqual(checked, 5)
 
