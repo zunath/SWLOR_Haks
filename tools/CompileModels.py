@@ -157,6 +157,17 @@ def equivalent_quaternion(a, b) -> bool:
     return any(all(math.isclose(x, sign * y, abs_tol=2e-6) for x, y in zip(a, b)) for sign in (1, -1))
 
 
+def compiled_rotation_matches(values, stored) -> bool:
+    """Whether a stored quaternion is the compiler's encoding of a source axis-angle row.
+
+    The compiler multiplies the source axis into the quaternion without normalizing it,
+    so an exported axis a few millionths away from unit length is stored as written."""
+    x, y, z, angle = map(float, values)
+    half = math.sin(angle / 2)
+    written = [x * half, y * half, z * half, math.cos(angle / 2)]
+    return equivalent_quaternion(quaternion(values), stored) or equivalent_quaternion(written, stored)
+
+
 @lru_cache(maxsize=1)
 def external_part_types() -> set[str]:
     table = ROOT / "sw_2da" / "capart.2da"
@@ -323,8 +334,15 @@ def validate_round_trip(source: bytes, compiled: bytes, decompiled: str, skin_sk
         raise ValueError(f"Node count changed: {len(before)} -> {len(after)}")
     if len(before) != len(rotations):
         raise ValueError(f"Binary node count changed: {len(before)} -> {len(rotations)}")
-    for (kind, name, properties), (other_kind, other_name, output), (rotation_name, rotation_values, mesh_values) in zip(before, after, rotations):
-        if (kind, name) != (other_kind, other_name):
+    # Animation node headers only name the geometry node they drive. The
+    # compiler writes the geometry node's type there, so a legacy source that
+    # declares an animated trimesh bone as "dummy" round-trips as "trimesh".
+    animation_start = re.search(r"(?im)^\s*newanim\b", source_text)
+    geometry_count = len(parse_nodes(source_text[:animation_start.start()])) if animation_start else len(before)
+    geometry_kinds = {name: kind for kind, name, _ in before[:geometry_count]}
+    for index, ((kind, name, properties), (other_kind, other_name, output), (rotation_name, rotation_values, mesh_values)) in enumerate(zip(before, after, rotations)):
+        animation_kind = index >= geometry_count and kind == "dummy" and other_kind == geometry_kinds.get(name)
+        if name != other_name or (kind != other_kind and not animation_kind):
             raise ValueError(f"Node hierarchy changed: {name} -> {other_name}")
         if rotation_name != name:
             raise ValueError(f"Binary node hierarchy differs at {name}")
@@ -332,7 +350,7 @@ def validate_round_trip(source: bytes, compiled: bytes, decompiled: str, skin_sk
         if expected_rotations is None and "orientation" in properties:
             expected_rotations = [["0", *properties["orientation"]]]
         if expected_rotations is not None:
-            if len(expected_rotations) != len(rotation_values) or not all(equivalent(row[0], timestamp) and equivalent_quaternion(quaternion(row[1:]), value) for row, (timestamp, value) in zip(expected_rotations, rotation_values)):
+            if len(expected_rotations) != len(rotation_values) or not all(equivalent(row[0], timestamp) and compiled_rotation_matches(row[1:], value) for row, (timestamp, value) in zip(expected_rotations, rotation_values)):
                 raise ValueError(f"{name}: binary orientation controller changed")
         # The native compiler emits a time-zero constant track as a static
         # property. Compare that representation without relaxing animated keys.

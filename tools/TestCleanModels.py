@@ -29,6 +29,17 @@ class CleanModelsTests(unittest.TestCase):
         self.assertTrue(prepared.endswith(animation))
         self.assertEqual(prepared, cli.explicit_orientations(prepared))
 
+    def test_rotation_check_accepts_the_written_axis_but_not_a_different_rotation(self):
+        # C_Ronto's leglf03 key: the exported axis is 1.00006 long and the compiler keeps it.
+        row = ["0.86178", "0.15513", "-0.48307", "0.11349"]
+        half = math.sin(0.11349 / 2)
+        written = (0.86178 * half, 0.15513 * half, -0.48307 * half, math.cos(0.11349 / 2))
+        self.assertTrue(mdl.compiled_rotation_matches(row, written))
+        self.assertTrue(mdl.compiled_rotation_matches(row, tuple(-value for value in written)))
+        self.assertTrue(mdl.compiled_rotation_matches(row, mdl.quaternion(row)))
+        turned = (0.86178 * half, 0.15513 * half, -0.48307 * half + 1e-4, math.cos(0.11349 / 2))
+        self.assertFalse(mdl.compiled_rotation_matches(row, turned))
+
     def test_json_failures_and_incomplete_reports_fail_even_with_exit_zero(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -260,6 +271,64 @@ donemodel {name}
                 for _, rotations, _ in nodes:
                     for _, quaternion in rotations:
                         self.assertAlmostEqual(math.sqrt(sum(value * value for value in quaternion)), 1, places=6)
+
+    def test_animation_may_declare_an_animated_trimesh_bone_as_dummy(self):
+        # c_bantha's animations list its hidden trimesh bones as "dummy"; the compiler
+        # writes "trimesh" there. Any other node type change still fails.
+        source = """newmodel beast
+setsupermodel beast NULL
+classification CHARACTER
+beginmodelgeom beast
+node dummy beast
+ parent NULL
+endnode
+node trimesh bone
+ parent beast
+ render 0
+ bitmap NULL
+ verts 3
+  0 0 0
+  1 0 0
+  0 1 0
+ tverts 1
+  0 0 0
+ faces 1
+  0 1 2 1 0 0 0 0
+endnode
+endmodelgeom beast
+newanim cpause1 beast
+ length 1
+ transtime 0.25
+ animroot beast
+ node dummy beast
+  parent NULL
+ endnode
+ node dummy bone
+  parent beast
+  orientationkey 2
+   0 0 0 1 0
+   1 0 0 1 0.5
+ endnode
+doneanim cpause1 beast
+donemodel beast
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folders = [root / name for name in ("source", "binary", "decompiled")]
+            for folder in folders:
+                folder.mkdir()
+            sources, binary, decompiled = folders
+            (sources / "beast.mdl").write_text(source)
+            compiler = cli.find_compiler()
+            cli.run(compiler, root, "compile", [sources / "beast.mdl"], binary, "compile.log")
+            cli.run(compiler, root, "decompile", [binary / "beast.mdl"], decompiled, "decompile.log")
+            compiled = (binary / "beast.mdl").read_bytes()
+            text = (decompiled / "beast.mdl").read_text(encoding="latin-1")
+            mdl.validate_round_trip(source.encode(), compiled, text)
+            for changed in (source.replace("node trimesh bone", "node dummy bone"),
+                            source.replace(" node dummy bone", " node skin bone")):
+                with self.subTest(changed=changed.count("dummy bone")), self.assertRaises(ValueError):
+                    mdl.validate_round_trip(changed.encode(), compiled, text)
 
 
 if __name__ == "__main__":
