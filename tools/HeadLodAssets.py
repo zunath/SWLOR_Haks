@@ -29,6 +29,18 @@ def production_paths(root=ROOT):
     return {root / 'sw_pt_head' / (name + '.mdl') for name in catalog(root)}
 
 
+def registry_source(root=ROOT):
+    return '2DA V2.0\n\nMODEL\n' + ''.join(
+        f'{index} {model}\n' for index, model in enumerate(sorted(catalog(root))))
+
+
+def registry_errors(root=ROOT):
+    path = Path(root) / 'sw_2da/headloddefs.2da'
+    if not path.is_file() or path.read_text() != registry_source(root):
+        return ['headloddefs.2da must match the authored head LOD manifest; run HeadLodAssets.py --write-registry']
+    return []
+
+
 def _inspect(path):
     import GenerateTintMapAssets as tint
     from ModelLodAssets import model_name
@@ -48,7 +60,7 @@ def check(root=ROOT):
         heads = catalog(root)
     except (ValueError, OSError) as error:
         return [str(error)]
-    errors = []
+    errors = registry_errors(root)
     targets = set(heads)
     for name, record in heads.items():
         try:
@@ -98,6 +110,13 @@ def check(root=ROOT):
 
 
 if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--write-registry', action='store_true',
+                        help='Regenerate the runtime authored-head registry before checking')
+    args = parser.parse_args()
+    if args.write_registry:
+        (ROOT / 'sw_2da/headloddefs.2da').write_text(registry_source())
     failures = check()
     for failure in failures:
         print(failure)

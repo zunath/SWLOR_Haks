@@ -18,6 +18,7 @@ class HeadLodAssetsTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         (self.root / 'tools').mkdir()
         (self.root / 'sw_pt_head').mkdir()
+        (self.root / 'sw_2da').mkdir()
         self.counts = {'pfh0_head258': 29749, 'cf258_l1': 9950, 'cf258_l2': 2970}
         self.heads = {'pfh0_head258': {'closeSha256': 'close', 'levels': [
             {'model': 'cf258_l1', 'distance': 3, 'sha256': 'mid', 'triangles': 9950},
@@ -33,6 +34,7 @@ class HeadLodAssetsTests(unittest.TestCase):
 
     def write(self):
         (self.root / assets.MANIFEST).write_text(json.dumps({'version': 1, 'heads': self.heads}))
+        (self.root / 'sw_2da/headloddefs.2da').write_text(assets.registry_source(self.root))
 
     def inspect(self, path):
         path.read_bytes()

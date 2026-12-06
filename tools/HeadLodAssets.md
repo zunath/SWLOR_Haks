@@ -28,10 +28,17 @@ their definitions as shared redirects. Normal validation also checks the head
 manifest. Run these checks in a complete HAK checkout:
 
 ```powershell
+python -B tools/HeadLodAssets.py --write-registry
 python -B tools/HeadLodAssets.py
 python -B tools/ModelLodAssets.py --check
 python -B -m unittest discover -s tools/tests -p test_head_lod_assets.py
 ```
+
+`sw_2da/headloddefs.2da` is generated from that manifest and identifies the heads
+that load distinct reduced meshes. The server uses this registry instead of
+treating every ordinary `ModelLodAssets` redirect as an authored LOD head.
+Regenerate it whenever the registered head set changes; validation rejects stale
+or extra rows.
 
 These checks establish file identity, budgets and bindings, not visual quality or
 runtime color replay. Use the repository's NWN visual verification procedure for

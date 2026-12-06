@@ -454,12 +454,18 @@ def check_native_palette_fallback(test, engine, pairs, root: Path, folded_palett
         hair = rgb_expected[f"RGB{rgb}"][1][256 * 4:2 * 256 * 4]
         if not any(value > 0 for index, value in enumerate(hair) if index % 4 != 3):
             raise AssertionError(f"Hair RGB{rgb} renders as pure black")
-    # Every swatch as exact RGB must draw its own palette row, all shades and RGBA.
+    # Every swatch as exact RGB must draw its own palette row, all shades and RGBA,
+    # except the textured rust row 175: custom colors never take its texture
+    # (TestPaletteSwatchLookup), so its midtone takes the next nearest smooth row.
     for color in range(176):
         colors = [swatch_rgb(layer, color) for layer in range(10)]
         targets = rgb_reference(colors)
         for layer in range(10):
             offset = layer * 256 * 4
+            if color == 175:
+                if targets[offset:offset + 1024] == tuple(expected[175][offset:offset + 1024]):
+                    raise AssertionError(f"Rust swatch layer {layer} as RGB still draws its textured row")
+                continue
             first = next(index for index in range(176) if swatch_rgb(layer, index) == colors[layer])
             if sum(a * w for a, w in zip(colors[layer], luminance)) / 255 < 2 / 255:
                 continue  # black rows and skin row 31 take the first row (TestPaletteSwatchLookup)
@@ -656,7 +662,7 @@ def check_native_palette_fallback(test, engine, pairs, root: Path, folded_palett
         "shades and RGBA versus original installed palettes; all shader variants/quality modes, "
         "native scalar readbacks, positive custom-row precedence and stale-scheme isolation.", flush=True)
     print(f"RGB nearest-swatch shading passed: {rgb_checks} production GPU draws; all10 layers, all256 "
-        "shades, every swatch as exact RGB equal to its palette row (RGBA), off-palette colors including Armored Shirt brown, "
+        "shades, every smooth swatch as exact RGB equal to its palette row (RGBA), rust row 175 never borrowed, off-palette colors including Armored Shirt brown, "
         "all shader variants/quality modes.", flush=True)
     if neutral_skin_checks:
         print(f"Neutral skin palette/RGB parity passed: {neutral_skin_checks} comparisons over all 256 shades.", flush=True)
@@ -747,6 +753,26 @@ def tint_dds_layout(header: bytes, size: int, txi: str, fourcc: bytes = b'ATI2')
     if directives != ["1"]:
         raise AssertionError("Tint DDS requires a sibling TXI with one mipmap 1 directive")
     return width, height, payload_size
+
+
+def material_tint_dds_layout(path: Path, root: Path):
+    """Use explicit head ownership for base-only masks; ordinary parts stay strict."""
+    import HeadTintAssets
+    header = path.read_bytes()[:128]
+    entry = HeadTintAssets.catalog(root)['textures'].get(path.relative_to(root).as_posix())
+    if entry:
+        errors = HeadTintAssets.dds_layout_errors(path)
+        if errors:
+            raise AssertionError('; '.join(errors))
+        height, width = struct.unpack_from('<II', header, 12)
+        count = struct.unpack_from('<I', header, 28)[0]
+        if entry.get('role') not in ('tint', 'categoryMask') or entry.get('codec') != 'BC5' or header[84:88] != b'ATI2':
+            raise AssertionError('Production tint draw requires a registered BC5 shade/category mask')
+        if entry['size'] != [width, height] or entry['mipLevels'] != count:
+            raise AssertionError('Head mask dimensions/mips differ from its manifest')
+        return width, height, struct.unpack_from('<I', header, 20)[0], count
+    width, height, payload = tint_dds_layout(header, path.stat().st_size, path.with_suffix('.txi').read_text())
+    return width, height, payload, struct.unpack_from('<I', header, 28)[0]
 
 
 def audit_tint_dds(root: Path):
@@ -885,17 +911,15 @@ def draw_engine_materials(test, engine, root: Path):
         mask = re.search(r"^texture7\s+(\S+)", source, re.MULTILINE)[1]
         dds = next(root.glob(f"sw_tint*/{mask}.dds"))
         data = dds.read_bytes()
-        width, height, _ = tint_dds_layout(data[:128], len(data), dds.with_suffix(".txi").read_text())
+        width, height, _, level_count = material_tint_dds_layout(dds, root)
         if material in hand_materials and (width, height) != (256, 256):
             raise AssertionError(f"Restored hand {material} still uses a mask from the stock mesh: {width}x{height}")
         mip_levels = []
         offset, level_width, level_height = 128, width, height
-        while True:
+        for level in range(level_count):
             level_size = ((level_width + 3) // 4) * ((level_height + 3) // 4) * 16
             mip_levels.append((level_width, level_height, level_size, ct.create_string_buffer(data[offset:offset + level_size])))
             offset += level_size
-            if (level_width, level_height) == (1, 1):
-                break
             level_width, level_height = max(level_width // 2, 1), max(level_height // 2, 1)
         inspect_row = ("rowleath2" if material.startswith(("pmh0_shin", "pmh0_foot"))
             else "rowskin" if material in hand_materials else None)
@@ -976,7 +1000,7 @@ def draw_engine_materials(test, engine, root: Path):
                 for level, (level_width, level_height, level_size, pixels) in enumerate(mip_levels):
                     compressed_image(0x0DE1, level, 0x8DBD, level_width, level_height, 0, level_size, pixels)
                 check(f"BC5 compressed upload {dds.name}")
-                mip_modes = ("base-level",) if output == "palette" else ("base-level", "stored-mips")
+                mip_modes = ("base-level",) if output == "palette" or level_count == 1 else ("base-level", "stored-mips")
                 for mip_mode in mip_modes:
                     test.texture_parameter(0x0DE1, 0x813D, 0 if mip_mode == "base-level" else 1000)
                     test.texture_parameter(0x0DE1, 0x2801, 0x2601 if mip_mode == "base-level" else 0x2703)
