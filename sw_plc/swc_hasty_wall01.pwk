@@ -1,0 +1,63 @@
+# Placeable collision for swc_hasty_wall01, generated from its rendered geometry.
+# Footprint: geometry 1.1-2.0 m above the origin, enclosed space filled;
+# it rises from -0.5 m to the highest geometry above it. A base below that is
+# followed in slabs (-0.5 to -2, -2 to -6, below -6 m) for raised placements. All faces nonwalkable.
+#NWmax PWKMESH ASCII
+node trimesh pwk
+  parent swc_hasty_wall01_pwk
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  bitmap NULL
+  verts 18
+    -2.85 -0.9 -0.5
+    -1.95 -1.2 -0.5
+    0.45 -0.9 -0.5
+    1.35 -1.2 -0.5
+    2.4 -0.3 -0.5
+    2.1 0.3 -0.5
+    2.25 1.05 -0.5
+    -2.1 1.05 -0.5
+    -2.7 0.3 -0.5
+    -2.85 -0.9 3.3061
+    -1.95 -1.2 3.3061
+    0.45 -0.9 3.3061
+    1.35 -1.2 3.3061
+    2.4 -0.3 3.3061
+    2.1 0.3 3.3061
+    2.25 1.05 3.3061
+    -2.1 1.05 3.3061
+    -2.7 0.3 3.3061
+  faces 32
+    17 9 10 1 0 0 0 7
+    1 0 8 1 0 0 0 7
+    17 10 11 1 0 0 0 7
+    2 1 8 1 0 0 0 7
+    17 11 12 1 0 0 0 7
+    3 2 8 1 0 0 0 7
+    17 12 13 1 0 0 0 7
+    4 3 8 1 0 0 0 7
+    17 13 14 1 0 0 0 7
+    5 4 8 1 0 0 0 7
+    17 14 15 1 0 0 0 7
+    6 5 8 1 0 0 0 7
+    15 16 17 1 0 0 0 7
+    8 7 6 1 0 0 0 7
+    0 1 10 1 0 0 0 7
+    0 10 9 1 0 0 0 7
+    1 2 11 1 0 0 0 7
+    1 11 10 1 0 0 0 7
+    2 3 12 1 0 0 0 7
+    2 12 11 1 0 0 0 7
+    3 4 13 1 0 0 0 7
+    3 13 12 1 0 0 0 7
+    4 5 14 1 0 0 0 7
+    4 14 13 1 0 0 0 7
+    5 6 15 1 0 0 0 7
+    5 15 14 1 0 0 0 7
+    6 7 16 1 0 0 0 7
+    6 16 15 1 0 0 0 7
+    7 8 17 1 0 0 0 7
+    7 17 16 1 0 0 0 7
+    8 0 9 1 0 0 0 7
+    8 9 17 1 0 0 0 7
+endnode

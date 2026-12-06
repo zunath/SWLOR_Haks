@@ -422,6 +422,7 @@ def check_native_palette_fallback(test, engine, pairs, root: Path):
 
     rgb_expected = {}
     for rgb in ((205, 228, 197), (0, 0, 0), (255, 255, 255), (128, 0, 0), (100, 60, 30), (150, 150, 170),
+                (46, 40, 32),
                 (15, 0, 0), (10, 10, 10), (2, 2, 2), (20, 20, 24), (44, 44, 48)):
         rgb_expected[f"RGB{rgb}"] = ([rgb] * 10, rgb_reference([rgb] * 10))
     # Near-black colors whose nearest swatch is the all-black row must not collapse to black.
@@ -548,6 +549,23 @@ def check_native_palette_fallback(test, engine, pairs, root: Path):
                             f"GLerror{error:#x}, maxRGBAerror{difference}, component{first}, "
                             f"actual{output[first]}, expected{targets[first]}")
                     rgb_checks += 1
+                    if fragment == "fs_plt_tinter" and label in ("RGB(46, 40, 32)", "RGB(0, 0, 0)", "swatch23"):
+                        # On the shirts only, RGB brown must recover detail where the Leather 2
+                        # ramp clips. True black, exact swatches, alpha and other layers stay identical.
+                        baseline = tuple(output)
+                        opt_in = test.location(program, b"restoreLeather2Shadows")
+                        test.scalar(opt_in, 1)
+                        draw(0x0004, 0, 3)
+                        test.read(0, 0, 256, 10, 0x1908, 0x1406, output)
+                        test.scalar(opt_in, 0)
+                        changed = [index for index, value in enumerate(output) if value != baseline[index]]
+                        if label == "RGB(46, 40, 32)":
+                            if not any(baseline[i] == 0 and output[i] > 0 for i in changed):
+                                raise AssertionError("Shirt Leather 2 still clips off-swatch brown to black")
+                            if any(not (7 * 1024 <= i < 7 * 1024 + 128 * 4 and i % 4 < 3) for i in changed):
+                                raise AssertionError("Shirt shadow recovery changed another layer, a highlight or alpha")
+                        elif changed:
+                            raise AssertionError(f"Shirt shadow recovery changed {label}")
                 # A material without opt-in must ignore renderer scheme state.
                 test.scalar(test.location(program, b"useNativePalette"), 0)
                 for location, base in zip(row_locations, atlas_bases):
@@ -582,7 +600,7 @@ def check_native_palette_fallback(test, engine, pairs, root: Path):
         "shades and RGBA versus original installed palettes; all shader variants/quality modes, "
         "native scalar readbacks, positive custom-row precedence and stale-scheme isolation.", flush=True)
     print(f"RGB nearest-swatch shading passed: {rgb_checks} production GPU draws; all10 layers, all256 "
-        "shades, every swatch as exact RGB equal to its palette row (RGBA), eleven off-palette colors (five near-black or near-neutral dark), "
+        "shades, every swatch as exact RGB equal to its palette row (RGBA), off-palette colors including Armored Shirt brown, "
         "all shader variants/quality modes.", flush=True)
 
 
