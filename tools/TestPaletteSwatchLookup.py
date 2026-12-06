@@ -80,9 +80,46 @@ class PaletteSwatchLookupTests(unittest.TestCase):
         for group, (palette_row, _) in enumerate(tint.PALETTE_LOOKUP_GROUPS):
             midtones = [tuple(int(v) for v in self.pixels[palette_row + color, 128, 2::-1]) for color in range(176)]
             for color, midtone in enumerate(midtones):
+                if color in tint.PALETTE_TEXTURED_COLORS:
+                    continue  # see test_custom_colors_never_take_the_rust_swatchs_texture
                 with self.subTest(group=group, color=color):
                     # Equal midtones resolve to the lowest ID, like the editor's closest-swatch lookup.
                     self.assertEqual(midtones.index(midtone), pick(self.pixels, group, midtone))
+
+    def test_only_the_rust_swatch_is_textured(self):
+        # A textured row's shade alternates between two ramps instead of rising; every
+        # other row is a smooth ramp. A new textured row must join PALETTE_TEXTURED_COLORS.
+        luminance = np.array(shading.RGB_LUMINANCE)
+        for group, (palette_row, _) in enumerate(tint.PALETTE_LOOKUP_GROUPS):
+            rows = self.pixels[palette_row:palette_row + 176, :, 2::-1].astype(float) @ luminance
+            ripple = np.abs(rows[:, 1:-1] - (rows[:, :-2] + rows[:, 2:]) / 2).mean(1)
+            with self.subTest(group=group):
+                self.assertEqual(set(tint.PALETTE_TEXTURED_COLORS), {int(c) for c in np.flatnonzero(ripple > 10)})
+                self.assertLess(np.delete(ripple, list(tint.PALETTE_TEXTURED_COLORS)).max(), 2)
+
+    def test_custom_colors_never_take_the_rust_swatchs_texture(self):
+        # Bug report 2026-12: custom picker colors near the rust swatch (color 175,
+        # midtone 114,97,32 on every layer) sometimes rendered with its rusted texture.
+        lookup = self.pixels[tint.PALETTE_LOOKUP_BASE_ROW:, :, :3]
+        for textured in tint.PALETTE_TEXTURED_COLORS:
+            self.assertFalse((lookup == textured).any(), f"color {textured} is an RGB candidate")
+        luminance = np.array(shading.RGB_LUMINANCE)
+        rng = np.random.default_rng(20261206)
+        for group, (palette_row, _) in enumerate(tint.PALETTE_LOOKUP_GROUPS):
+            rust = tuple(int(v) for v in self.pixels[palette_row + 175, 128, 2::-1])
+            self.assertEqual((114, 97, 32), rust)
+            for offset in [(0, 0, 0)] + [tuple(v) for v in rng.integers(-12, 13, (40, 3))]:
+                rgb = tuple(int(np.clip(a + b, 0, 255)) for a, b in zip(rust, offset))
+                with self.subTest(group=group, rgb=rgb):
+                    color, shades = shade_rgb(self.pixels, group, rgb)
+                    self.assertNotIn(color, tint.PALETTE_TEXTURED_COLORS)
+                    ramp = np.array(shades)[:, :3] @ luminance
+                    ripple = np.abs(ramp[1:-1] - (ramp[:-2] + ramp[2:]) / 2).mean() * 255
+                    self.assertLess(ripple, 2)
+        # Control: the rust row itself shaded as before would ripple at every shade.
+        row = row_shades(self.pixels, tint.PALETTE_LOOKUP_GROUPS[CLOTH][0] + 175)
+        ramp = np.array(shading.custom_rgb_shades((114, 97, 32), row, row))[:, :3] @ luminance
+        self.assertGreater(np.abs(ramp[1:-1] - (ramp[:-2] + ramp[2:]) / 2).mean() * 255, 10)
 
     def test_duplicate_reflective_black_is_never_selected(self):
         for group, (palette_row, _) in enumerate(tint.PALETTE_LOOKUP_GROUPS):
@@ -94,6 +131,7 @@ class PaletteSwatchLookupTests(unittest.TestCase):
         colors = rng.integers(0, 256, (3000, 3))
         for group, (palette_row, _) in enumerate(tint.PALETTE_LOOKUP_GROUPS):
             midtones = self.pixels[palette_row:palette_row + 176, 128, 2::-1].astype(float)
+            midtones[list(tint.PALETTE_TEXTURED_COLORS)] = np.inf  # never RGB candidates
             exact = 0
             for rgb in colors:
                 distances = np.sqrt(((midtones - rgb) ** 2).sum(1))
@@ -106,6 +144,8 @@ class PaletteSwatchLookupTests(unittest.TestCase):
         for group, (palette_row, _) in enumerate(tint.PALETTE_LOOKUP_GROUPS):
             first = row_shades(self.pixels, palette_row)
             for color in range(176):
+                if color in tint.PALETTE_TEXTURED_COLORS:
+                    continue  # never shades RGB: test_custom_colors_never_take_the_rust_swatchs_texture
                 row = row_shades(self.pixels, palette_row + color)
                 midtone = tuple(int(v) for v in self.pixels[palette_row + color, 128, 2::-1])
                 if np.dot(midtone, shading.RGB_LUMINANCE) / 255 < shading.RGB_DARK_SWATCH:
