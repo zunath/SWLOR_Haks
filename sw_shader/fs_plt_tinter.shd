@@ -85,6 +85,7 @@ vec4 SampleProgFxCoat(vec2 uv)
 uniform float PLTscheme[15];
 uniform float useNativePalette;
 uniform float smoothTintEdges;
+uniform float restoreLeather2Shadows;
 uniform float tintMapWidth;
 uniform float tintMapHeight;
 uniform float useTexture1Alpha;
@@ -245,8 +246,17 @@ vec4 ResolveTintColor(float g, float layer, out float resolvedRow)
         // colors whose nearest swatch changes no longer flip between the metal
         // palette's shiny (0.5) and painted (0.8) rows, which turned dark metal
         // grey or silver.
-        float firstAlpha = texture2D(texUnit10,
-            vec2(paletteU, (paletteBase + 0.5) / 2048.0), -10.0).a;
+        float firstRow = (paletteBase + 0.5) / 2048.0;
+        vec4 firstShade = texture2D(texUnit10, vec2(paletteU, firstRow), -10.0);
+        if (restoreLeather2Shadows > 0.5 && layer == 7.0 && g < 128.0 / 255.0)
+        {
+            // The Armored Shirt's side panels lie in the flat black part of some dye ramps.
+            // Restore the older ramp's missing shadow detail for off-swatch RGB colors.
+            vec3 firstMidpoint = texture2D(texUnit10, vec2(128.5 / 256.0, firstRow), -10.0).rgb;
+            float oldScale = dot(firstShade.rgb, luminance) / max(dot(firstMidpoint, luminance), 1.0 / 255.0);
+            shadedRgb += decodedRgb * (max(oldScale - shadeScale, 0.0) * (1.0 - nearSwatch));
+        }
+        float firstAlpha = firstShade.a;
         float environmentAlpha = firstAlpha + (swatchShade.a - firstAlpha) *
             clamp((8.0 - distance(decodedRgb, swatchMidpoint) * 255.0) / 7.5, 0.0, 1.0);
         paletteColor = vec4(clamp(shadedRgb, 0.0, 1.0), environmentAlpha);
