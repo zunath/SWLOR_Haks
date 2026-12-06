@@ -1,0 +1,33 @@
+# Placeable collision for swc_wall_nab_cl4, generated from its rendered geometry.
+# Footprint: geometry 1.1-2.0 m above the origin, enclosed space filled;
+# it rises from -0.5 m to the highest geometry above it. A base below that is
+# followed in slabs (-0.5 to -2, -2 to -6, below -6 m) for raised placements. All faces nonwalkable.
+#NWmax PWKMESH ASCII
+node trimesh pwk
+  parent swc_wall_nab_cl4_pwk
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  bitmap NULL
+  verts 8
+    -1.2 -1.2 -0.5
+    1.2 -1.2 -0.5
+    1.2 1.2 -0.5
+    -1.2 1.2 -0.5
+    -1.2 -1.2 5.3046
+    1.2 -1.2 5.3046
+    1.2 1.2 5.3046
+    -1.2 1.2 5.3046
+  faces 12
+    7 4 5 1 0 0 0 7
+    1 0 3 1 0 0 0 7
+    5 6 7 1 0 0 0 7
+    3 2 1 1 0 0 0 7
+    0 1 5 1 0 0 0 7
+    0 5 4 1 0 0 0 7
+    1 2 6 1 0 0 0 7
+    1 6 5 1 0 0 0 7
+    2 3 7 1 0 0 0 7
+    2 7 6 1 0 0 0 7
+    3 0 4 1 0 0 0 7
+    3 4 7 1 0 0 0 7
+endnode
