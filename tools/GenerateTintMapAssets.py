@@ -51,7 +51,7 @@ PALETTE_TEXTURE = REPOSITORY_ROOT / "sw_item" / "plt_palette.tga"
 # Entire atlas, including its bottom-origin RGBA descriptor, unused rows and the
 # RGB swatch lookup rows (palette_swatch_lookup). Native palette rows are
 # verified against installed pal_*01 resources by TestTintShaderMaterials.py.
-PALETTE_SHA256 = "eb544a052e8f3136fc0dd1f26f548a822963df1cc668cc5bad559828c0d099b8"
+PALETTE_SHA256 = "6abe84ac594fbdcc73bcec4393a6099875787a56e7c3b3af6284286eeffa5bc8"
 PALETTE_TXI = REPOSITORY_ROOT / "sw_item" / "plt_palette.txi"
 TINT_SHADER = REPOSITORY_ROOT / "sw_shader" / "fs_plt_tinter.shd"
 TINT_MAPPED_SHADER = REPOSITORY_ROOT / "sw_shader" / "fs_plt_tinter_nm.shd"
@@ -180,6 +180,11 @@ PALETTE_LOOKUP_GROUPS = (
     (352, (528,)),      # metal 1, metal 2
     (704, (880, 1056)),  # cloth, leather, tattoo
 )
+# Palette rows custom RGB never borrows. Color 175 of every native palette (the rust
+# swatch) interleaves two ramps, so its shade alternates between them at every step;
+# a custom color shaded with it took on that rusted texture (bug report 2026-12).
+# Custom colors are flat; the swatch itself is still a preset.
+PALETTE_TEXTURED_COLORS = frozenset({175})
 TINT_ROW_PARAMETERS = (
     ("rowSkin", 0),
     ("rowHair", 176),
@@ -3697,7 +3702,9 @@ def palette_swatch_lookup(pixels: np.ndarray) -> np.ndarray:
     finds itself; about 0.2% of other colors find a swatch a few levels farther
     than the true nearest. Equal midtones keep only their lowest color ID, matching the
     editor's closest-swatch lookup, so the duplicate black row 61 with full
-    reflection is never selected.
+    reflection is never selected. The textured rows (PALETTE_TEXTURED_COLORS)
+    are never candidates: a color at the rust swatch's midtone takes the next
+    nearest swatch's smooth row.
     """
     levels = PALETTE_LOOKUP_LEVELS
     steps = np.arange(levels, dtype=np.float64)
@@ -3709,6 +3716,8 @@ def palette_swatch_lookup(pixels: np.ndarray) -> np.ndarray:
         seen: set[tuple[float, ...]] = set()
         for color in range(176):
             key = tuple(swatches[color])
+            if color in PALETTE_TEXTURED_COLORS:
+                continue
             if key not in seen:
                 seen.add(key)
                 unique.append(color)
