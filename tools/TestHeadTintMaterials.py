@@ -501,6 +501,63 @@ void main() {
           'filtered-category and base-level-only shade negative controls failed.')
 
 
+def check_constant_tint_layers(test, game_data):
+    """A BC4 shade plus MTR category must match the original BC5 shade/category."""
+    root = head.ROOT / 'sw_shader'
+    include = (root / 'inc_hd_tint.shd').read_text()
+    material = tint.stock_material(game_data)
+    rows = ('rowSkin', 'rowHair', 'rowMetal1', 'rowMetal2', 'rowCloth1',
+            'rowCloth2', 'rowLeath1', 'rowLeath2', 'rowTat1', 'rowTat2')
+    checks = 0
+    for profile in ('fs_head_mapped', 'fs_head_hair'):
+        source = (root / (profile + '.shd')).read_text().replace(
+            '#include "inc_standard"', ADAPTER + material + tint.STANDARD)
+        source = '#version 120\n' + source.replace('#include "inc_hd_tint"', include)
+        program = test.program(source)
+        try:
+            for layer in range(10):
+                for custom in (False, True):
+                    for filtered in (0, 1):
+                        for shade in (.07, .5, .95):
+                            results = []
+                            for constant in (-1, layer):
+                                test.use(program)
+                                for key, value in head.feature_defaults().items():
+                                    test.scalar(test.location(program, key.encode()), value)
+                                for index, row in enumerate(rows):
+                                    rgb = ((17 + index*21) << 16) | (85 << 8) | 133
+                                    value = (1 + rgb/8388608 if rgb < 8388608
+                                             else 2 + (rgb-8388608)/4194304) if custom else index/12
+                                    test.scalar(test.location(program, row.encode()), value)
+                                test.scalar(test.location(program, b'hairFilter'), filtered)
+                                test.scalar(test.location(program, b'constantTintLayer'), constant)
+                                category = (layer+.5)/10 if constant == -1 else 0
+                                results.append(test.sample(program, 1, .8, mapped=True, color=True,
+                                    extra_textures={7: (shade, category, 0, 1)}))
+                            tint.near(results[1], results[0],
+                                f'BC4 {profile} layer={layer} RGB={custom} hairFilter={filtered} shade={shade}')
+                            checks += 1
+            # Reusing a BC4 material's category on a mixed-category map must fail.
+            test.use(program)
+            for key, value in head.feature_defaults().items():
+                test.scalar(test.location(program, key.encode()), value)
+            for index, row in enumerate(rows):
+                rgb = ((17 + index*21) << 16) | (85 << 8) | 133
+                encoded = 1 + rgb/8388608 if rgb < 8388608 else 2 + (rgb-8388608)/4194304
+                test.scalar(test.location(program, row.encode()), encoded)
+            test.scalar(test.location(program, b'constantTintLayer'), -1)
+            expected = test.sample(program, 1, .8, color=True,
+                extra_textures={7: (.5, .15, 0, 1)})
+            test.scalar(test.location(program, b'constantTintLayer'), 0)
+            wrong = test.sample(program, 1, .8, color=True,
+                extra_textures={7: (.5, .15, 0, 1)})
+            if max(abs(a-b) for a, b in zip(expected, wrong)) < .01:
+                raise AssertionError('Stale constant-category negative control did not fail')
+        finally:
+            test.delete_program(program)
+    print(f'Constant-category BC4 tint maps: {checks} palette/RGB, shade and hair-filter comparisons passed.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--game-data', type=Path, required=True)
@@ -528,6 +585,7 @@ def main():
         check_native_head_reuse(test, args.game_data)
         check_head_glow_fog(test, engine)
         check_head_layer_filtering(test, engine)
+        check_constant_tint_layers(test, args.game_data)
         tint.compile_engine_pairs(test, engine, sorted(pairs), pairs)
         # Expected RGBA comes from installed original palettes and native scheme
         # integers. This remains runnable after a squash or shallow clone.
@@ -541,7 +599,7 @@ def main():
                                                          engine.source(vertex, False, config))
             program = programs[vertex, fragment]
             test.use(program)
-            flags = ('useNativePalette', 'useTexture1Alpha', 'useTexture9Alpha', 'metalReflectanceScale', 'detailSkinGain', 'progFxCoat')
+            flags = ('useNativePalette', 'useTexture1Alpha', 'useTexture9Alpha', 'metalReflectanceScale', 'detailSkinGain', 'progFxCoat', 'constantTintLayer')
             if entry['shader'] in head.NATIVE_PROFILES:
                 flags += ('restoreLeather2Shadows',)
             for flag in flags:

@@ -177,6 +177,50 @@ def compatibility_channel_errors(manifest: dict) -> list[str]:
             if layers not in material_layers.get(material, set())]
 
 
+def constant_layer_errors(manifest: dict) -> list[str]:
+    """Only single-category shade maps may omit the category channel."""
+    textures = {Path(path).stem.lower(): entry for path, entry in manifest.get('textures', {}).items()}
+    errors = []
+    for path, entry in manifest.get('textures', {}).items():
+        layer = entry.get('constantLayer')
+        if entry.get('role') == 'tint' and entry.get('codec') == 'BC4':
+            if type(layer) is not int or not 0 <= layer <= 9:
+                errors.append(f'{path}: BC4 tint requires an integer constantLayer from 0 to 9')
+        elif layer is not None:
+            errors.append(f'{path}: constantLayer is only valid for BC4 tint maps')
+    for name, material in manifest.get('materials', {}).items():
+        bindings = dict(line.split() for line in material['declarations'] if line.startswith('texture'))
+        texture = textures.get(bindings.get('texture7', '').lower(), {})
+        expected = texture.get('constantLayer', -1)
+        actual = material['parameters'].get('constantTintLayer', -1)
+        if actual != expected or (expected != -1 and material['shader'] in NATIVE_PROFILES):
+            errors.append(f'{name}: constantTintLayer differs from its shade-map category')
+    return errors
+
+
+def texture_dimension_errors(manifest: dict) -> list[str]:
+    """Keep power-of-two policy, with the owner's explicit 316-only 768 exception."""
+    consumers = {}
+    rows = manifest.get('catalogRows', []) + manifest.get('compatibility', {}).get('rows', [])
+    for model, material, _ in rows:
+        for line in manifest['materials'][material]['declarations']:
+            parts = line.split()
+            if len(parts) == 2 and parts[0].startswith('texture'):
+                consumers.setdefault(parts[1].lower(), set()).add(model)
+    errors = []
+    for relative, entry in manifest.get('textures', {}).items():
+        size = entry['size']
+        irregular = any(side < 1 or side & (side - 1) for side in size)
+        exception = entry.get('dimensionException')
+        allowed = (exception == 'pfh0_head316' and size == [768, 768]
+                   and consumers.get(Path(relative).stem.lower()) == {'pfh0_head316'})
+        if irregular and not allowed:
+            errors.append(f'{relative}: texture dimensions must be powers of two or the explicit 316-only 768 exception')
+        elif exception is not None and not allowed:
+            errors.append(f'{relative}: stale or shared 316 texture-dimension exception')
+    return errors
+
+
 def validate() -> list[str]:
     from CheckDyeAppearance import file_blobs
     from ModelLodAssets import directories
@@ -185,6 +229,8 @@ def validate() -> list[str]:
     resources = {path: blob for path, blob in file_blobs().items()
                  if Path(path).parent.as_posix() in folders}
     errors = texture_resref_errors(manifest, resources)
+    errors.extend(constant_layer_errors(manifest))
+    errors.extend(texture_dimension_errors(manifest))
     errors.extend(compatibility_channel_errors(manifest))
     palette_path = ROOT / 'sw_2da/headtintdefs.2da'
     if not palette_path.is_file() or palette_path.read_text() != palette_defaults_source(manifest):
@@ -239,14 +285,12 @@ def validate() -> list[str]:
             with Image.open(path) as image:
                 if list(image.size) != entry['size']:
                     errors.append(f'{relative}: authored texture dimensions differ')
-                if any(side < 1 or side & (side - 1) for side in image.size):
-                    errors.append(f'{relative}: texture dimensions must be powers of two')
                 if entry.get('codec') == 'BC3' and image.convert('RGBA').getchannel('A').getextrema()[0] == image.convert('RGBA').getchannel('A').getextrema()[1]:
                     errors.append(f'{relative}: DXT5 wastes alpha on an opaque or constant-alpha map')
             role = entry.get('role')
             allowed = {'normal': {'BC5'}, 'specular': {'BC1', 'BC4'},
                        'roughness': {'BC4'}, 'mask': {'BC4', 'BC5'},
-                       'tint': {'BC5'}, 'categoryMask': {'BC5'},
+                       'tint': {'BC4', 'BC5'}, 'categoryMask': {'BC5'},
                        'color': {'BC1', 'BC3'}}
             if role not in allowed or entry.get('codec') not in allowed[role]:
                 errors.append(f'{relative}: texture codec does not match its shader role')

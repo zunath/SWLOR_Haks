@@ -22,12 +22,13 @@ texture6 ha_b84f5fd67606
 texture7 ha_b84f5fd67607
 texture8 ha_b84f5fd67608
 texture10 plt_palette
-parameter float tintMapWidth 1024.0
-parameter float tintMapHeight 1024.0
+parameter float tintMapWidth 512
+parameter float tintMapHeight 512
 texture4 progfx_coat
 parameter float alphaCutoff 0.3
 parameter float clampEyeLayer -1
 parameter float clampEyeLayer2 -1
+parameter float constantTintLayer -1
 parameter float detailDiffuse 1
 parameter float detailGlowChannel 2
 parameter float detailGlowGain 1.25

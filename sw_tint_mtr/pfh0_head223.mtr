@@ -9,8 +9,8 @@ customshaderFS fs_head_hair
 texture0 plt_white
 texture7 tm_74fee8fd65ff6
 texture10 plt_palette
-parameter float tintMapWidth 1024.0
-parameter float tintMapHeight 512.0
+parameter float tintMapWidth 512
+parameter float tintMapHeight 256
 parameter float rowSkin 0.000244
 parameter float rowHair 0.086182
 parameter float rowMetal1 0.172119
@@ -25,6 +25,7 @@ texture4 progfx_coat
 parameter float alphaCutoff 0.3
 parameter float clampEyeLayer -1
 parameter float clampEyeLayer2 -1
+parameter float constantTintLayer -1
 parameter float detailDiffuse 0
 parameter float detailGlowChannel 0
 parameter float detailGlowGain 1

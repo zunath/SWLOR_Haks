@@ -32,6 +32,8 @@ uniform float PLTscheme[15];
 uniform float useNativePalette = 0.0;
 uniform float tintMapWidth;
 uniform float tintMapHeight;
+// BC4 shade maps store a uniform dye category in the MTR instead of every texel.
+uniform float constantTintLayer = -1.0;
 uniform float useTexture1Alpha = 0.0;
 uniform float useTexture9Alpha = 0.0;
 uniform float rowSkin = 0.000244;
@@ -102,8 +104,9 @@ float HeadHairShade(float g, vec2 uv, vec2 size)
         vec2 d = texture2D(texUnit7, (base + vec2(1.5)) / size, -10.0).rg;
         vec4 weights = vec4((1.0-blend.x)*(1.0-blend.y), blend.x*(1.0-blend.y),
                             (1.0-blend.x)*blend.y, blend.x*blend.y);
-        weights *= vec4(float(a.g >= 0.1 && a.g < 0.2), float(b.g >= 0.1 && b.g < 0.2),
-                        float(c.g >= 0.1 && c.g < 0.2), float(d.g >= 0.1 && d.g < 0.2));
+        if (constantTintLayer < 0.0)
+            weights *= vec4(float(a.g >= 0.1 && a.g < 0.2), float(b.g >= 0.1 && b.g < 0.2),
+                            float(c.g >= 0.1 && c.g < 0.2), float(d.g >= 0.1 && d.g < 0.2));
         g = dot(vec4(a.r,b.r,c.r,d.r), weights) / max(dot(weights,vec4(1.0)),0.00001);
     }
     if (scalpShadeScale != 1.0 && uv.x < scalpMaxU)
@@ -379,7 +382,7 @@ void main()
     vec2 size = max(vec2(tintMapWidth,tintMapHeight),vec2(1.0));
     vec2 uv = fract(vVertexTexCoords);
     float g = HeadTintShade(vVertexTexCoords,size);
-    float layer = HeadTintLayer(texUnit7,uv,size);
+    float layer = constantTintLayer >= 0.0 ? constantTintLayer : HeadTintLayer(texUnit7,uv,size);
     vec4 paletteColor = HeadTint(layer,g,uv,size);
     if (eyeContour>0.5 && (layer<0.5 || layer>8.5))
         paletteColor = mix(HeadTint(0.0,g,uv,size),HeadTint(9.0,g,uv,size),

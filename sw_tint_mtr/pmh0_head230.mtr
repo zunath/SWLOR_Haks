@@ -4,8 +4,8 @@ customshaderFS fs_head_legacy
 texture0 plt_white
 texture7 tm_c31e336ff47ac
 texture10 plt_palette
-parameter float tintMapWidth 512.0
-parameter float tintMapHeight 1024.0
+parameter float tintMapWidth 256
+parameter float tintMapHeight 512
 parameter float rowSkin 0.000244
 parameter float rowHair 0.086182
 parameter float rowMetal1 0.172119
@@ -20,6 +20,7 @@ texture4 progfx_coat
 parameter float alphaCutoff 0.3
 parameter float clampEyeLayer 5
 parameter float clampEyeLayer2 9
+parameter float constantTintLayer -1
 parameter float detailDiffuse 0
 parameter float detailGlowChannel 0
 parameter float detailGlowGain 1
