@@ -21,6 +21,8 @@ PROFILES = {
     'fs_head_hair': (1, 1, 0, 0, 1),
 }
 NATIVE_PROFILES = {'fs_plt_tinter'}
+NATIVE_HEAD_RESETS = ('progFxCoat', 'smoothTintEdges', 'useNativePalette', 'useTexture1Alpha',
+                      'useTexture9Alpha', 'restoreLeather2Shadows')
 
 
 def shader_source(profile: str) -> str:
@@ -58,8 +60,7 @@ def material_source(entry: dict) -> str:
         # These native programs are shared with equipment. Reset every optional
         # material control instead of inheriting another material's uniforms.
         return '\n'.join(declarations + ['texture8 progfx_coat'] + [
-            f'parameter float {name} 0' for name in
-            ('progFxCoat', 'smoothTintEdges', 'useNativePalette', 'useTexture1Alpha', 'useTexture9Alpha')]) + '\n'
+            f'parameter float {name} 0' for name in NATIVE_HEAD_RESETS]) + '\n'
     # Slot 8 holds authored lip and detail maps. All head wrappers disable height maps.
     declarations = []
     for line in entry['declarations']:

@@ -8,6 +8,16 @@ import HeadLodAssets as heads
 
 
 class HeadLodRegistryTests(unittest.TestCase):
+    def test_redirect_only_root_does_not_require_an_authored_registry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.assertEqual([], heads.registry_errors(root))
+            self.assertEqual([], heads.check(root))
+            (root / 'sw_2da').mkdir()
+            registry = root / 'sw_2da/headloddefs.2da'
+            registry.write_text('2DA V2.0\n\nMODEL\n0 pfh0_head316\n')
+            self.assertTrue(heads.registry_errors(root))
+
     def test_runtime_catalog_is_exact_and_generated_in_stable_order(self):
         self.assertEqual([], heads.registry_errors())
         rows = (heads.ROOT / 'sw_2da/headloddefs.2da').read_text().splitlines()[3:]

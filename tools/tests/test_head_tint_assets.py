@@ -97,7 +97,8 @@ class HeadCoatingBindingTests(unittest.TestCase):
                 if entry['shader'] in heads.NATIVE_PROFILES:
                     self.assertIn('texture8 progfx_coat', source)
                     self.assertFalse(any(line.startswith('texture4 ') for line in source))
-                    for flag in ('progFxCoat', 'smoothTintEdges', 'useNativePalette', 'useTexture1Alpha', 'useTexture9Alpha'):
+                    for flag in ('progFxCoat', 'smoothTintEdges', 'useNativePalette', 'useTexture1Alpha',
+                                 'useTexture9Alpha', 'restoreLeather2Shadows'):
                         self.assertIn(f'parameter float {flag} 0', source)
                     continue
                 self.assertEqual(['texture4 progfx_coat'], [line for line in source if line.startswith('texture4 ')])

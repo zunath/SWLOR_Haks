@@ -1192,7 +1192,7 @@ class MaterialTest:
             for shader in shaders:
                 self.delete_shader(shader)
 
-    def sample(self, program: int, bound: int, alpha: float, *, mapped=False, overrides=False, color=False, rgb=None, authored_diffuse=None, palette_layer=None, extra_textures=None):
+    def sample(self, program: int, bound: int, alpha: float, *, mapped=False, overrides=False, color=False, rgb=None, authored_diffuse=None, palette_layer=None, extra_textures=None, shade=128, palette_atlas=None):
         self.use(program)
         self.scalar(self.location(program, b"useAuthoredDiffuse"), float(authored_diffuse is not None))
         for name, value in {"texture0Bound": bound, "texture2Bound": int(mapped),
@@ -1230,8 +1230,16 @@ class MaterialTest:
             layer = rgb[0] if rgb is not None else palette_layer
             self.active_texture(0x84C0 + 7)
             self.bind_texture(0x0DE1, 8)
-            pixels = (ct.c_float * 4)(128 / 255, (layer + 0.5) / 10, 0, 1)
+            pixels = (ct.c_float * 4)(shade / 255, (layer + 0.5) / 10, 0, 1)
             self.texture_image(0x0DE1, 0, 0x8814, 1, 1, 0, 0x1908, 0x1406, pixels)
+        if palette_atlas is not None:
+            if len(palette_atlas) != 18 + 256 * 2048 * 4:
+                raise ValueError("Expected the native 256x2048 BGRA palette TGA")
+            self.active_texture(0x84C0 + 10)
+            self.bind_texture(0x0DE1, 11)
+            pixels = ct.create_string_buffer(palette_atlas[18:])
+            self.texture_image(0x0DE1, 0, 0x8058, 256, 2048, 0, 0x80E1, 0x1401, pixels)
+            self.texture_parameter(0x0DE1, 0x813D, 0)
         self.begin(0x0007)
         for point in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
             self.vertex(*point)

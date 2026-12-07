@@ -35,7 +35,12 @@ def registry_source(root=ROOT):
 
 
 def registry_errors(root=ROOT):
-    path = Path(root) / 'sw_2da/headloddefs.2da'
+    root = Path(root)
+    path = root / 'sw_2da/headloddefs.2da'
+    # Redirect-only roots do not carry an authored-head catalog or its registry.
+    # If either file is present, however, still reject stale registry entries.
+    if not (root / MANIFEST).is_file() and not path.exists():
+        return []
     if not path.is_file() or path.read_text() != registry_source(root):
         return ['headloddefs.2da must match the authored head LOD manifest; run HeadLodAssets.py --write-registry']
     return []

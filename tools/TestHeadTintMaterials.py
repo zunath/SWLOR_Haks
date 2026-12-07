@@ -206,6 +206,11 @@ def check_native_head_reuse(test, game_data):
     material = tint.stock_material(game_data)
     standard = tint.STANDARD[:tint.STANDARD.index('void ApplyStandardShader()')] + 'void ApplyStandardShader() {}\n'
     checks = 0
+    shadow_checks = 0
+    atlas = (head.ROOT / 'sw_item/plt_palette.tga').read_bytes()
+    native_head = head.load_manifest()['materials']['pfh0_head286']
+    assert native_head['shader'] == 'fs_plt_tinter'
+    head_parameters = tint.material_parameters(head.material_source(native_head))
     rows = ('rowSkin', 'rowHair', 'rowMetal1', 'rowMetal2', 'rowCloth1',
             'rowCloth2', 'rowLeath1', 'rowLeath2', 'rowTat1', 'rowTat2')
     for gamma in (False, True):
@@ -244,11 +249,39 @@ def check_native_head_reuse(test, game_data):
             wrong = test.sample(programs[1], 1, .8, extra_textures={8: (.9, .1, .2, 1)})
             if max(abs(a-b) for a, b in zip(correct, wrong)) < .05:
                 raise AssertionError('Native coating binding negative control did not fail')
+            # Simulate reusing the native program immediately after an Armored
+            # Shirt. Use the real palette ramps and off-swatch RGB shadow shades
+            # where the shirt's recovery branch actually changes the dye.
+            program = programs[1]
+            test.use(program)
+            shadow_flag = test.location(program, b'restoreLeather2Shadows')
+            if shadow_flag < 0:
+                raise AssertionError('Native Leather 2 shadow override is not active')
+            saw_contamination = False
+            for shade in (16, 32, 64, 96, 127):
+                sample = dict(rgb=(7, 46, 40, 32), shade=shade, palette_atlas=atlas)
+                test.scalar(shadow_flag, 0)
+                tint.upload_material_parameters(test, program, head_parameters)
+                clean = test.sample(program, 1, 1, **sample)
+                test.scalar(shadow_flag, 1)
+                stale = test.sample(program, 1, 1, **sample)
+                saw_contamination |= max(abs(a-b) for a, b in zip(clean, stale)) > 1e-5
+                # This is the actual generated MTR's parameter upload, not a
+                # manual repair of the flag in the test.
+                tint.upload_material_parameters(test, program, head_parameters)
+                restored = test.sample(program, 1, 1, **sample)
+                if max(abs(a-b) for a, b in zip(clean, restored)) > 1e-5:
+                    raise AssertionError(f'Native Leather 2 shadow leaked at shade {shade}: {restored} vs {clean}')
+                shadow_checks += 1
+            if not saw_contamination:
+                raise AssertionError('Armored Shirt shadow-leak negative control did not change native head colors')
         finally:
             for program in programs:
                 test.delete_program(program)
     print(f'Native default-head reuse passed: {checks} palette/RGB GPU comparisons over all10 layers, '
           'gamma modes, coated/uncoated and refresh phases; wrong-coating negatives failed.')
+    print(f'Native Leather 2 shadow reset: {shadow_checks} real-palette shadow comparisons passed; '
+          'pre-seeded shirt override changed colors until the generated head material reset it.')
 
 
 def check_head_glow_fog(test, engine):
@@ -509,11 +542,15 @@ def main():
             program = programs[vertex, fragment]
             test.use(program)
             flags = ('useNativePalette', 'useTexture1Alpha', 'useTexture9Alpha', 'metalReflectanceScale', 'detailSkinGain', 'progFxCoat')
+            if entry['shader'] in head.NATIVE_PROFILES:
+                flags += ('restoreLeather2Shadows',)
             for flag in flags:
                 test.scalar(test.location(program, flag.encode()), 0 if flag == 'metalReflectanceScale' else 1)
             tint.upload_material_parameters(test, program,
                                              tint.material_parameters(head.material_source(entry)))
             expected = head.feature_defaults() | entry['parameters']
+            if entry['shader'] in head.NATIVE_PROFILES:
+                expected.update({name: 0 for name in head.NATIVE_HEAD_RESETS})
             for flag in flags:
                 location = test.location(program, flag.encode())
                 if location < 0:

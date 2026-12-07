@@ -38,7 +38,8 @@ python -B -m unittest discover -s tools/tests -p test_head_lod_assets.py
 that load distinct reduced meshes. The server uses this registry instead of
 treating every ordinary `ModelLodAssets` redirect as an authored LOD head.
 Regenerate it whenever the registered head set changes; validation rejects stale
-or extra rows.
+or extra rows. A redirect-only fixture or content root with neither authored-head
+manifest nor registry does not need an empty registry file.
 
 These checks establish file identity, budgets and bindings, not visual quality or
 runtime color replay. Use the repository's NWN visual verification procedure for
