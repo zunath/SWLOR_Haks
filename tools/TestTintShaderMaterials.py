@@ -431,18 +431,22 @@ def check_native_palette_fallback(test, engine, pairs, root: Path):
         if not any(value > 0 for index, value in enumerate(hair) if index % 4 != 3):
             raise AssertionError(f"Hair RGB{rgb} renders as pure black")
     # Every swatch as exact RGB must draw its own palette row, all shades and RGBA,
-    # except the textured rust row 175: custom colors never take its texture
-    # (TestPaletteSwatchLookup), so its midtone takes the next nearest smooth row.
+    # except the textured rows: the rust row 175 and the metal effect rows 48-55.
+    # Custom colors never take their texture or foreign hue (TestPaletteSwatchLookup),
+    # so their midtone takes the lowest smooth row with the same midtone, or the next
+    # nearest smooth row.
+    textured = [{175} | (set(range(48, 56)) if layer in (2, 3) else set()) for layer in range(10)]
     for color in range(176):
         colors = [swatch_rgb(layer, color) for layer in range(10)]
         targets = rgb_reference(colors)
         for layer in range(10):
             offset = layer * 256 * 4
-            if color == 175:
-                if targets[offset:offset + 1024] == tuple(expected[175][offset:offset + 1024]):
-                    raise AssertionError(f"Rust swatch layer {layer} as RGB still draws its textured row")
+            first = next((index for index in range(176)
+                if swatch_rgb(layer, index) == colors[layer] and index not in textured[layer]), None)
+            if first is None:
+                if targets[offset:offset + 1024] == tuple(expected[color][offset:offset + 1024]):
+                    raise AssertionError(f"Textured swatch {color} layer {layer} as RGB still draws its own row")
                 continue
-            first = next(index for index in range(176) if swatch_rgb(layer, index) == colors[layer])
             if sum(a * w for a, w in zip(colors[layer], luminance)) / 255 < 2 / 255:
                 continue  # black rows and skin row 31 take the first row (TestPaletteSwatchLookup)
             reference = expected[first][offset:offset + 1024]
@@ -606,7 +610,7 @@ def check_native_palette_fallback(test, engine, pairs, root: Path):
         "shades and RGBA versus original installed palettes; all shader variants/quality modes, "
         "native scalar readbacks, positive custom-row precedence and stale-scheme isolation.", flush=True)
     print(f"RGB nearest-swatch shading passed: {rgb_checks} production GPU draws; all10 layers, all256 "
-        "shades, every smooth swatch as exact RGB equal to its palette row (RGBA), rust row 175 never borrowed, off-palette colors including Armored Shirt brown, "
+        "shades, every smooth swatch as exact RGB equal to its palette row (RGBA), rust row 175 and metal effect rows 48-55 never borrowed, off-palette colors including Armored Shirt brown, "
         "all shader variants/quality modes.", flush=True)
 
 
