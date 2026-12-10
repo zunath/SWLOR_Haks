@@ -51,7 +51,7 @@ PALETTE_TEXTURE = REPOSITORY_ROOT / "sw_item" / "plt_palette.tga"
 # Entire atlas, including its bottom-origin RGBA descriptor, unused rows and the
 # RGB swatch lookup rows (palette_swatch_lookup). Native palette rows are
 # verified against installed pal_*01 resources by TestTintShaderMaterials.py.
-PALETTE_SHA256 = "6abe84ac594fbdcc73bcec4393a6099875787a56e7c3b3af6284286eeffa5bc8"
+PALETTE_SHA256 = "75abe46051eb4c04cd394d409eb1f9b4430ecac313be867c613c87b42690965f"
 PALETTE_TXI = REPOSITORY_ROOT / "sw_item" / "plt_palette.txi"
 TINT_SHADER = REPOSITORY_ROOT / "sw_shader" / "fs_plt_tinter.shd"
 TINT_MAPPED_SHADER = REPOSITORY_ROOT / "sw_shader" / "fs_plt_tinter_nm.shd"
@@ -180,11 +180,22 @@ PALETTE_LOOKUP_GROUPS = (
     (352, (528,)),      # metal 1, metal 2
     (704, (880, 1056)),  # cloth, leather, tattoo
 )
-# Palette rows custom RGB never borrows. Color 175 of every native palette (the rust
-# swatch) interleaves two ramps, so its shade alternates between them at every step;
-# a custom color shaded with it took on that rusted texture (bug report 2026-12).
-# Custom colors are flat; the swatch itself is still a preset.
-PALETTE_TEXTURED_COLORS = frozenset({175})
+# Palette rows custom RGB never borrows, per lookup group. Color 175 of every native
+# palette (the rust swatch) interleaves two ramps, so its shade alternates between them
+# at every step; a custom color shaded with it took on that rusted texture (bug report
+# 2026-12). The metal palette's effect rows 48-55 are not ramps of their midtone
+# either: 50-53 rise through copper to a grey midtone, 51 and 53-55 jump between
+# bands, and 48 and 49 cycle through a rainbow under a dark blue midtone. Dark grey
+# and navy custom metal shaded with them rendered bright peach, gold or teal (bug
+# report 2026-12-09). Custom colors are flat; these swatches are still presets.
+PALETTE_RUST_COLOR = 175
+PALETTE_METAL_EFFECT_COLORS = frozenset(range(48, 56))
+PALETTE_TEXTURED_COLORS = (
+    frozenset({PALETTE_RUST_COLOR}),                                # skin
+    frozenset({PALETTE_RUST_COLOR}),                                # hair
+    frozenset({PALETTE_RUST_COLOR}) | PALETTE_METAL_EFFECT_COLORS,  # metal 1, metal 2
+    frozenset({PALETTE_RUST_COLOR}),                                # cloth, leather, tattoo
+)
 TINT_ROW_PARAMETERS = (
     ("rowSkin", 0),
     ("rowHair", 176),
@@ -3702,9 +3713,9 @@ def palette_swatch_lookup(pixels: np.ndarray) -> np.ndarray:
     finds itself; about 0.2% of other colors find a swatch a few levels farther
     than the true nearest. Equal midtones keep only their lowest color ID, matching the
     editor's closest-swatch lookup, so the duplicate black row 61 with full
-    reflection is never selected. The textured rows (PALETTE_TEXTURED_COLORS)
-    are never candidates: a color at the rust swatch's midtone takes the next
-    nearest swatch's smooth row.
+    reflection is never selected. The group's textured rows (PALETTE_TEXTURED_COLORS)
+    are never candidates: a color at the rust swatch's or a metal effect row's
+    midtone takes the next nearest swatch's smooth row.
     """
     levels = PALETTE_LOOKUP_LEVELS
     steps = np.arange(levels, dtype=np.float64)
@@ -3716,7 +3727,7 @@ def palette_swatch_lookup(pixels: np.ndarray) -> np.ndarray:
         seen: set[tuple[float, ...]] = set()
         for color in range(176):
             key = tuple(swatches[color])
-            if color in PALETTE_TEXTURED_COLORS:
+            if color in PALETTE_TEXTURED_COLORS[group]:
                 continue
             if key not in seen:
                 seen.add(key)
