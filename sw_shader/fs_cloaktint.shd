@@ -46,8 +46,34 @@
 #define SELF_ILLUMINATION_MAP 0
 #define ENVIRONMENT_MAP 1
 
+// The client's Anisotropic Filtering option makes the engine's biased
+// environment-map lookup take its level of detail from the footprint's minor
+// axis. Per-vertex reflection coordinates change at a different rate on each
+// triangle, so dyed metal reflections broke into sharp triangular patches.
+// Inside the engine's include, biased lookups use the isotropic level of
+// detail they have with the option off: reflections look the same at every
+// setting, and unbiased lookups keep the client's filtering.
+#if __VERSION__ >= 130
+vec4 IsotropicTexture2D(sampler2D textureUnit, vec2 coords)
+{
+    return texture(textureUnit, coords);
+}
+
+vec4 IsotropicTexture2D(sampler2D textureUnit, vec2 coords, float lodBias)
+{
+    vec2 texels = coords * vec2(textureSize(textureUnit, 0));
+    float rho = max(length(dFdx(texels)), length(dFdy(texels)));
+    return textureLod(textureUnit, coords, log2(max(rho, 1e-8)) + lodBias);
+}
+#undef texture2D
+#define texture2D IsotropicTexture2D
+#endif
 #define FORCE_ALLOW_DISCARD 1
 #include "inc_standard"
+#if __VERSION__ >= 130
+#undef texture2D
+#define texture2D texture
+#endif
 
 // inc_common declares this sampler only for normal-mapped shaders. Legacy
 // cutout materials still sample its alpha while the base lighting path is used.
