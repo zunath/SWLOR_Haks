@@ -27,6 +27,20 @@ import struct
 from TintRgbShading import custom_rgb_shades
 
 
+def client_parameter(value: float) -> float:
+    """A script-set material parameter as the client uploads it.
+
+    The client prints the four values with "%f %f %f %f" and parses that text again
+    (CNWCAnimBase::SetMaterialShaderParamList), so only six decimals survive.
+    """
+    return float(f"{value:f}")
+
+
+def encode_custom_rgb(rgb) -> float:
+    """TintMapShaderColor.Encode: the packed 24-bit color plus one, a whole number."""
+    return float(((rgb[0] << 16) | (rgb[1] << 8) | rgb[2]) + 1)
+
+
 class PixelFormat(ct.Structure):
     _fields_ = [("size", wt.WORD), ("version", wt.WORD), ("flags", wt.DWORD)] + [
         (name, ct.c_ubyte) for name in (
@@ -423,7 +437,10 @@ def check_native_palette_fallback(test, engine, pairs, root: Path):
     rgb_expected = {}
     for rgb in ((205, 228, 197), (0, 0, 0), (255, 255, 255), (128, 0, 0), (100, 60, 30), (150, 150, 170),
                 (46, 40, 32),
-                (15, 0, 0), (10, 10, 10), (2, 2, 2), (20, 20, 24), (44, 44, 48)):
+                (15, 0, 0), (10, 10, 10), (2, 2, 2), (20, 20, 24), (44, 44, 48),
+                # The client's six-decimal parameter text turned these blue (21,11,1 arrived
+                # as 21,10,254) or blueless under the former fractional encoding.
+                (21, 11, 1), (0, 4, 0), (200, 100, 254)):
         rgb_expected[f"RGB{rgb}"] = ([rgb] * 10, rgb_reference([rgb] * 10))
     # Near-black colors whose nearest swatch is the all-black row must not collapse to black.
     for rgb in ((15, 0, 0), (10, 10, 10)):
@@ -531,7 +548,7 @@ def check_native_palette_fallback(test, engine, pairs, root: Path):
                         # scheme contains a different (possibly stale) color.
                         selected = 175 - color if custom else color
                         for location, base in zip(row_locations, atlas_bases):
-                            test.scalar(location, (base + selected + .5) / 2048 if custom else -1)
+                            test.scalar(location, client_parameter((base + selected + .5) / 2048) if custom else -1)
                         draw(0x0004, 0, 3)
                         test.read(0, 0, 256, 10, 0x1908, 0x1406, output)
                         error = test.error()
@@ -546,8 +563,7 @@ def check_native_palette_fallback(test, engine, pairs, root: Path):
                 for label, (colors, targets) in rgb_expected.items():
                     for location, rgb in zip(row_locations, colors):
                         packed = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2]
-                        test.scalar(location, 1 + packed / 8388608 if packed < 8388608
-                                    else 2 + (packed - 8388608) / 4194304)
+                        test.scalar(location, client_parameter(encode_custom_rgb(rgb)))
                     draw(0x0004, 0, 3)
                     test.read(0, 0, 256, 10, 0x1908, 0x1406, output)
                     error = test.error()
@@ -579,7 +595,7 @@ def check_native_palette_fallback(test, engine, pairs, root: Path):
                 # A material without opt-in must ignore renderer scheme state.
                 test.scalar(test.location(program, b"useNativePalette"), 0)
                 for location, base in zip(row_locations, atlas_bases):
-                    test.scalar(location, (base + .5) / 2048)
+                    test.scalar(location, client_parameter((base + .5) / 2048))
                 draw(0x0004, 0, 3)
                 test.read(0, 0, 256, 10, 0x1908, 0x1406, output)
                 if max(abs(actual - target) for actual, target in zip(output, expected[0])) > 2e-6:
@@ -1138,9 +1154,7 @@ class MaterialTest:
             layer, red, green, blue = rgb
             rows = ("rowSkin", "rowHair", "rowMetal1", "rowMetal2", "rowCloth1", "rowCloth2",
                     "rowLeath1", "rowLeath2", "rowTat1", "rowTat2")
-            packed = (red << 16) | (green << 8) | blue
-            encoded = (1 + packed / 8388608 if packed < 8388608
-                       else 2 + (packed - 8388608) / 4194304)
+            encoded = client_parameter(encode_custom_rgb((red, green, blue)))
             self.scalar(self.location(program, rows[layer].encode()), encoded)
             self.active_texture(0x84C0 + 7)
             self.bind_texture(0x0DE1, 8)
