@@ -62,7 +62,7 @@ uniform float useTexture1Alpha;
 uniform float useTexture9Alpha;
 uniform float useAuthoredDiffuse = 0.0;
 
-// Per-layer scalar color: a palette V coordinate below one, or exact RGB in [1, 4).
+// Per-layer scalar color: a palette V coordinate below one, or exact RGB plus one.
 uniform float rowSkin   = 0.000244;
 uniform float rowHair   = 0.086182;
 uniform float rowMetal1 = 0.172119;
@@ -107,16 +107,17 @@ vec4 ResolveTintColor(float g, float layer, vec3 authoredDiffuse)
 
     float paletteU = (g * 255.0 + 0.5) / 256.0;
     vec4 paletteColor = texture2D(texUnit10, vec2(paletteU, v), -10.0);
-    // Values below one remain untouched palette coordinates. Custom RGB uses the
-    // two adjacent IEEE float intervals [1, 2) and [2, 4), carrying all 24 bits.
+    // Values below one remain untouched palette coordinates. Custom RGB is the
+    // packed 24-bit color plus one, a whole number. The client re-parses every
+    // parameter from "%f" text (six decimals), which keeps whole numbers exact.
     // This is the inverse of TintMapShaderColor.Encode on the server.
     if (v >= 1.0)
     {
-        float rgbBits = v < 2.0
-            ? (v - 1.0) * 8388608.0
-            : (v - 2.0) * 4194304.0 + 8388608.0;
-        vec3 decodedRgb = vec3(floor(rgbBits / 65536.0),
-            mod(floor(rgbBits / 256.0), 256.0), mod(rgbBits, 256.0)) / 255.0;
+        float rgbBits = v - 1.0;
+        float rgbRed = floor(rgbBits / 65536.0);
+        float rgbGreenBlue = rgbBits - rgbRed * 65536.0;
+        float rgbGreen = floor(rgbGreenBlue / 256.0);
+        vec3 decodedRgb = vec3(rgbRed, rgbGreen, rgbGreenBlue - rgbGreen * 256.0) / 255.0;
         // Shade exact RGB with the row of its nearest palette swatch (the shade-128
         // midtone the editor shows). Atlas rows 1536-2047 map each 32-level RGB cell
         // to up to three candidate swatches in palette order (palette_swatch_lookup
