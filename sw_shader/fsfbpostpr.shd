@@ -222,7 +222,14 @@ float GetTelegraphGroundMask(vec3 pixelPos)
         return 1.0;
     }
 
-    return smoothstep(0.5, 0.75, abs(normal.z) / normalLength);
+    // Turn the normal toward the camera so it is the side being seen: up for a floor, down for the
+    // underside of a ceiling, overhang or bridge, which takes no tint.
+    if (dot(normal, m_view_inv[3].xyz - pixelPos) < 0.0)
+    {
+        normal = -normal;
+    }
+
+    return smoothstep(0.5, 0.75, normal.z / normalLength);
 }
 
 // The world position of whatever the camera sees through a world point.
