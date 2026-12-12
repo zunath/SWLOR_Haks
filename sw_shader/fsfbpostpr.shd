@@ -134,8 +134,8 @@ float CalculateTelegraphColour(vec3 pixelPos, ShapeColorData data, vec4 position
     // overlapping. Unfilled ground is faint so the fill stands out against it. The border and the
     // fill's leading edge keep the strong throb so the shape and its countdown read at a glance.
     const float borderWidth = 0.025;
-    const float strengthEmpty = 0.06;
-    const float strengthFull = 0.40;
+    const float strengthEmpty = 0.03;
+    const float strengthFull = 0.13;
     const float strengthBorder = 0.75;
     float strengthThrob = GetThrobStrength(strengthBorder, 300.0);
 
@@ -257,6 +257,38 @@ float GetTelegraphGroundMask(vec3 pixelPos)
 
     return smoothstep(0.5, 0.75, abs(normal.z) / normalLength);
 }
+
+// The world position of whatever the camera sees through a world point.
+vec3 GetTelegraphProbePos(vec3 worldPos)
+{
+    vec3 viewPos = (m_view * vec4(worldPos, 1.0)).xyz;
+    float depth = max(-viewPos.z, nearClip);
+    vec2 coords = vec2(viewPos.x / fAspectRatio, viewPos.y) / (depth * fNDCToView) * 0.5 + 0.5;
+    coords = clamp(coords, vec2(0.0), vec2(1.0));
+    return (m_view_inv * vec4(GetViewPositionFromDepth(coords, GetDepth(coords)), 1.0)).xyz;
+}
+
+// The tops of creatures (heads, shoulders, backs) and boulders face up like the ground, so the slope
+// test passes them. This one probes a ring around the pixel at the pixel's own height: past the edge
+// of something raised, the camera sees down to the lower ground, while over open ground it sees ground
+// at about the same height. A pixel is raised when the scene drops away on both sides along every
+// direction, so the top of a slope, a ledge, a walkway or a ridge (level along at least one direction)
+// keeps the tint. Returns 1 for ground and 0 for a raised top.
+float GetTelegraphRaisedMask(vec3 pixelPos)
+{
+    const float probeRadius = 1.25;
+    float raised = 1000.0;
+    for (int direction = 0; direction < 4; direction++)
+    {
+        float angle = float(direction) * 0.785398;
+        vec3 offset = vec3(cos(angle), sin(angle), 0.0) * probeRadius;
+        float dropA = pixelPos.z - GetTelegraphProbePos(pixelPos + offset).z;
+        float dropB = pixelPos.z - GetTelegraphProbePos(pixelPos - offset).z;
+        raised = min(raised, min(dropA, dropB));
+    }
+
+    return 1.0 - smoothstep(0.3, 0.5, raised);
+}
 #endif
 
 void main()
@@ -268,11 +300,16 @@ void main()
     // Derivatives need every pixel in the quad, so the mask is taken before anything can branch.
     float groundMask = GetTelegraphGroundMask(pixelPos);
     vec4 telegraphTint = CalculateTelegraphTint(pixelPos);
+    float tintStrength = telegraphTint.a * groundMask;
+    if (tintStrength > 0.0)
+    {
+        tintStrength *= GetTelegraphRaisedMask(pixelPos);
+    }
 
     gl_FragColor = FS_PostProcess();
 
     // Tint the scene once with the shapes' colour, so it shows through instead of darkening.
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, telegraphTint.rgb, telegraphTint.a * groundMask);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, telegraphTint.rgb, tintStrength);
     gl_FragColor.a = 1.0;
 #endif
 }
