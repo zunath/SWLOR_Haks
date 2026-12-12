@@ -109,6 +109,29 @@ float GetFillFraction(float packedFill)
     return clamp(elapsed / (units * FILL_DURATION_UNIT_MS), 0.0, 1.0);
 }
 
+// While a shape fills, a bright band marks the fill's leading edge and a glow fades out behind it,
+// so the fill reads as it sweeps outward even though the filled ground is only lightly tinted. The
+// glow is gone once the shape is full. distAlong is how far the pixel is along the fill (from the
+// centre for a sphere, from the origin for a cone or line).
+float GetFillFrontStrength(float fill, float distAlong, float fillLength, float frontStrength)
+{
+    const float frontHalfWidth = 0.06;
+    const float trailLength = 1.5;
+    const float trailStrength = 0.45;
+    if (fill <= 0.0 || fill >= 1.0)
+    {
+        return 0.0;
+    }
+
+    float behindFront = fillLength * fill - distAlong;
+    if (abs(behindFront) <= frontHalfWidth)
+    {
+        return frontStrength;
+    }
+
+    return behindFront > 0.0 && behindFront < trailLength ? trailStrength * (1.0 - behindFront / trailLength) : 0.0;
+}
+
 float CalculateTelegraphColour(vec3 pixelPos, ShapeColorData data, vec4 positionData)
 {
     if (data.shapeType == TELEGRAPH_SHAPE_NONE)
@@ -116,10 +139,13 @@ float CalculateTelegraphColour(vec3 pixelPos, ShapeColorData data, vec4 position
         return 0.0;
     }
 
+    // The inside stays a tint so the fight underneath shows through, even with several shapes
+    // overlapping. Unfilled ground is faint so the fill stands out against it. The border and the
+    // fill's leading edge keep the strong throb so the shape and its countdown read at a glance.
     const float borderWidth = 0.025;
-    const float strengthEmpty = 0.25;
-    const float strengthFull = 0.75;
-    const float strengthBorder = strengthFull;
+    const float strengthEmpty = 0.03;
+    const float strengthFull = 0.20;
+    const float strengthBorder = 0.75;
     float strengthThrob = GetThrobStrength(strengthBorder, 300.0);
 
     vec3 origin = positionData.xyz;
@@ -139,7 +165,8 @@ float CalculateTelegraphColour(vec3 pixelPos, ShapeColorData data, vec4 position
         float outerStrength = distToSphere > sizeX ? 0.0 : strengthEmpty;
         float outerBorderStrength = distToSphere > sizeX || distToSphere < sizeX - borderWidth ? 0.0 : strengthThrob;
         float innerStrength = fill >= 0.0 && distToSphere <= sizeX * fill ? strengthFull : 0.0;
-        strength = max(outerStrength, max(outerBorderStrength, innerStrength));
+        float frontStrength = distToSphere > sizeX ? 0.0 : GetFillFrontStrength(fill, distToSphere, sizeX, strengthThrob);
+        strength = max(max(outerStrength, outerBorderStrength), max(innerStrength, frontStrength));
     }
     else if (data.shapeType == TELEGRAPH_SHAPE_CONE)
     {
@@ -151,6 +178,7 @@ float CalculateTelegraphColour(vec3 pixelPos, ShapeColorData data, vec4 position
         float withinLength = (distAlongCone >= 0.0 && distAlongCone <= sizeX) ? 1.0 : 0.0;
         float withinWidth = (distFromCenter <= halfWidth) ? 1.0 : 0.0;
         float interiorStrength = fill >= 0.0 && distAlongCone <= sizeX * fill ? strengthFull : strengthEmpty;
+        interiorStrength = max(interiorStrength, GetFillFrontStrength(fill, distAlongCone, sizeX, strengthThrob));
         float borderEffect = (distFromCenter > halfWidth - borderWidth || distAlongCone > sizeX - borderWidth) ? strengthThrob : interiorStrength;
 
         strength = withinLength * withinWidth * borderEffect;
@@ -172,6 +200,7 @@ float CalculateTelegraphColour(vec3 pixelPos, ShapeColorData data, vec4 position
 		float withinLength = (distAlongLine >= 0.0 && distAlongLine <= sizeX) ? 1.0 : 0.0;
 		float withinWidth = (distFromCenter <= sizeY * 0.5) ? 1.0 : 0.0;
 		float interiorStrength = fill < 0.0 || distAlongLine <= sizeX * fill ? strengthFull : strengthEmpty;
+		interiorStrength = max(interiorStrength, GetFillFrontStrength(fill, distAlongLine, sizeX, strengthThrob));
 		float borderEffect = (distFromCenter > sizeY * 0.5 - borderWidth) ? strengthThrob : interiorStrength;
 
 		strength = withinLength * withinWidth * borderEffect;
@@ -180,38 +209,123 @@ float CalculateTelegraphColour(vec3 pixelPos, ShapeColorData data, vec4 position
     return strength;
 }
 
-vec4 BlendTelegraph(vec4 finalColor, vec3 pixelPos, int packedData, vec4 positionData)
+// Telegraphs mark the ground. A shape covers every pixel whose world position falls inside it, so
+// without this, walls and the creatures standing in the shape were painted over too. Surfaces that
+// face up (floors and slopes up to about 40 degrees) take the full tint, and steep ones (walls,
+// bodies) none. The surface normal comes from the screen-space change in world position.
+float GetTelegraphGroundMask(vec3 pixelPos)
+{
+    vec3 normal = cross(dFdx(pixelPos), dFdy(pixelPos));
+    float normalLength = length(normal);
+    if (normalLength <= 0.0)
+    {
+        return 1.0;
+    }
+
+    // Turn the normal toward the camera so it is the side being seen: up for a floor, down for the
+    // underside of a ceiling, overhang or bridge, which takes no tint.
+    if (dot(normal, m_view_inv[3].xyz - pixelPos) < 0.0)
+    {
+        normal = -normal;
+    }
+
+    return smoothstep(0.5, 0.75, normal.z / normalLength);
+}
+
+// The world position of whatever the camera sees through a world point.
+vec3 GetTelegraphProbePos(vec3 worldPos)
+{
+    vec3 viewPos = (m_view * vec4(worldPos, 1.0)).xyz;
+    float depth = max(-viewPos.z, nearClip);
+    vec2 coords = vec2(viewPos.x / fAspectRatio, viewPos.y) / (depth * fNDCToView) * 0.5 + 0.5;
+    coords = clamp(coords, vec2(0.0), vec2(1.0));
+    return (m_view_inv * vec4(GetViewPositionFromDepth(coords, GetDepth(coords)), 1.0)).xyz;
+}
+
+// The tops of creatures (heads, shoulders, backs) and boulders face up like the ground, so the slope
+// test passes them. This one probes a ring around the pixel at the pixel's own height: past the edge
+// of something raised, the camera sees down to the lower ground, while over open ground it sees ground
+// at about the same height. A pixel is raised when the scene drops away on both sides along every
+// direction, so the top of a slope, a ledge, a walkway or a ridge (level along at least one direction)
+// keeps the tint. Returns 1 for ground and 0 for a raised top.
+//
+// A shape's origin is the ground its target or caster stands on, so the test applies only to the parts
+// of a shape standing clearly above that ground. A small raised platform keeps the tint of a shape
+// placed on it, while a creature standing in the shape loses it from its head, shoulders and back.
+float GetTelegraphRaisedMask(vec3 pixelPos)
+{
+    const float probeRadius = 1.25;
+    float raised = 1000.0;
+    for (int direction = 0; direction < 4; direction++)
+    {
+        float angle = float(direction) * 0.785398;
+        vec3 offset = vec3(cos(angle), sin(angle), 0.0) * probeRadius;
+        float dropA = pixelPos.z - GetTelegraphProbePos(pixelPos + offset).z;
+        float dropB = pixelPos.z - GetTelegraphProbePos(pixelPos - offset).z;
+        raised = min(raised, min(dropA, dropB));
+    }
+
+    return 1.0 - smoothstep(0.3, 0.5, raised);
+}
+// Adds one shape to the running totals: rgb sums each colour weighted by its strength, a sums the
+// weights, and strongest keeps the strongest shape. Overlapping shapes mix their colours but do not
+// stack their strength, so a crowded fight is no more covered than one shape. Where the pixel stands
+// above the shape's own ground, the shape goes to the raised totals, which count only after the
+// raised-top test.
+void AddTelegraph(inout vec4 colourGround, inout float strongestGround, inout vec4 colourRaised, inout float strongestRaised,
+    vec3 pixelPos, int packedData, vec4 positionData)
 {
     ShapeColorData data = UnpackData(packedData);
     float strength = CalculateTelegraphColour(pixelPos, data, positionData);
-    finalColor.rgb = mix(finalColor.rgb, GetTelegraphColor(data.colorType), strength);
-    finalColor.a = max(finalColor.a, strength);
-    return finalColor;
+    float aboveShapeGround = smoothstep(0.3, 0.5, pixelPos.z - positionData.z);
+    vec4 colour = vec4(GetTelegraphColor(data.colorType), 1.0) * strength;
+    colourGround += colour * (1.0 - aboveShapeGround);
+    strongestGround = max(strongestGround, strength * (1.0 - aboveShapeGround));
+    colourRaised += colour * aboveShapeGround;
+    strongestRaised = max(strongestRaised, strength * aboveShapeGround);
 }
 
-vec4 CalculateTelegraphStrengthTotal(vec3 pixelPos)
+// Returns the tint colour in rgb and how strongly to apply it in a. testRaised is false where the
+// slope test already drops the tint, which spares those pixels the raised-top probes.
+vec4 CalculateTelegraphTint(vec3 pixelPos, bool testRaised)
 {
-    vec4 finalColor = vec4(0.0);
+    vec4 colourGround = vec4(0.0);
+    float strongestGround = 0.0;
+    vec4 colourRaised = vec4(0.0);
+    float strongestRaised = 0.0;
 
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt1, scriptableVec1);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt2, scriptableVec2);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt3, scriptableVec3);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt4, scriptableVec4);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt5, scriptableVec5);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt6, scriptableVec6);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt7, scriptableVec7);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt8, scriptableVec8);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt9, scriptableVec9);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt10, scriptableVec10);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt11, scriptableVec11);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt12, scriptableVec12);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt13, scriptableVec13);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt14, scriptableVec14);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt15, scriptableVec15);
-    finalColor = BlendTelegraph(finalColor, pixelPos, scriptableInt16, scriptableVec16);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt1, scriptableVec1);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt2, scriptableVec2);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt3, scriptableVec3);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt4, scriptableVec4);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt5, scriptableVec5);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt6, scriptableVec6);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt7, scriptableVec7);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt8, scriptableVec8);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt9, scriptableVec9);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt10, scriptableVec10);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt11, scriptableVec11);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt12, scriptableVec12);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt13, scriptableVec13);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt14, scriptableVec14);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt15, scriptableVec15);
+    AddTelegraph(colourGround, strongestGround, colourRaised, strongestRaised, pixelPos, scriptableInt16, scriptableVec16);
 
-    return finalColor;
+    if (testRaised && strongestRaised > 0.0)
+    {
+        float raisedMask = GetTelegraphRaisedMask(pixelPos);
+        colourGround += colourRaised * raisedMask;
+        strongestGround = max(strongestGround, strongestRaised * raisedMask);
+    }
+
+    if (colourGround.a <= 0.0)
+    {
+        return vec4(0.0);
+    }
+
+    return vec4(colourGround.rgb / colourGround.a, strongestGround);
 }
+
 #endif
 
 void main()
@@ -220,12 +334,14 @@ void main()
     gl_FragColor = FS_PostProcess();
 #else
     vec3 pixelPos = (m_view_inv * vec4(GetViewPositionFromDepth(vVertexTexCoords, GetDepth(vVertexTexCoords)), 1.0)).xyz;
-    vec4 telegraphEffect = CalculateTelegraphStrengthTotal(pixelPos);
+    // Derivatives need every pixel in the quad, so the mask is taken before anything can branch.
+    float groundMask = GetTelegraphGroundMask(pixelPos);
+    vec4 telegraphTint = CalculateTelegraphTint(pixelPos, groundMask > 0.0);
 
     gl_FragColor = FS_PostProcess();
 
-    // Apply telegraph color blending
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, telegraphEffect.rgb, telegraphEffect.a);
+    // Tint the scene once with the shapes' colour, so it shows through instead of darkening.
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, telegraphTint.rgb, telegraphTint.a * groundMask);
     gl_FragColor.a = 1.0;
 #endif
 }
