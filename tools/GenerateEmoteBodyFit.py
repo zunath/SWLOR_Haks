@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Refit the custom emote clips so each playable female body's hands land where the male human's do.
+"""Refit the custom emote clips so each fitted playable body's hands land where the male human's do.
 
 The emote clips (`custom<N>start/lp/end`, played by the `/crossarms`, `/think`, `/kneel` ... chat
 commands and the Emotes window) were authored on the male human (`pmh0`) and live only in his
 banks, so every other body plays his joint rotations on its own skeleton. A female human's
 shoulders are 6 cm narrower a side and 4.5 cm lower, and her head sits 9 cm lower, so the same
 rotations leave her crossed arms hanging in front of her chest, her praying hands inside each
-other and her facepalm in front of her nose.
+other and her facepalm in front of her nose. The male Dwarf, Half-Orc and Droid bodies (Ugnaught
+and Ewok, Cathar, Droid) miss by as much, and the male Elf body (Bothan, Wookiee, Rodian) by up to 5 cm.
 
-For each body this writes a small animation bank, spliced below the body's violin bank, holding
-a copy of every emote clip the body inherited from the male banks, with both arms re-solved:
+For each body this writes a small animation bank, spliced below the body's violin bank (below its
+rifle bank where it has no violin bank), holding a copy of every emote clip the body inherited
+from the male banks, with both arms re-solved:
 
 * The reference palm centre (the hand mesh's centre) is located on the reference's own body: for
   each body part - chest, pelvis, neck, head, thighs, shins, feet and the other arm - as a height
@@ -58,7 +60,7 @@ Model = rifle.Model
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = "pmh0"
 # Playable female bodies on the normal phenotype (ContentStandards.md, Characters).
-BODIES = ("pfh0", "pfe0", "pfd0", "pfo0", "pfz0")
+BODIES = ("pfh0", "pfe0", "pfd0", "pfo0", "pfz0", "pme0", "pmd0", "pmo0", "pmz0")
 # Custom clip number -> emote chat command (EmoteChatCommand.cs in SWLOR_NWN). NWScript's looping
 # custom animations 1-20 are constants 21-40 and 21-70 are constants 43-92; 41 and 42 are the mounts.
 EMOTES = {
@@ -75,7 +77,7 @@ EMOTES = {
 }
 PHASES = ("start", "lp", "end")
 BANK_PREFIX = "a_emo_"
-SPLICE_PREFIX = "a_vio_"
+SPLICE_PREFIXES = ("a_vio_", "a_rfl_")
 BANK_DIRECTORY = "sw_cr_creature"
 ARMS = {"l": ("lbicep_g", "lforearm_g", "lhand_g"), "r": ("rbicep_g", "rforearm_g", "rhand_g")}
 # The refitted joints. Hands keep their inherited rotation on the forearm.
@@ -111,6 +113,14 @@ def bank_name(body: str) -> str:
     return BANK_PREFIX + body
 
 
+def splice_name(body: str) -> str:
+    """The body's lowest own bank, which the emote bank goes below: its violin bank, else its rifle bank."""
+    for prefix in SPLICE_PREFIXES:
+        if (ROOT / BANK_DIRECTORY / f"{prefix}{body}.mdl").is_file():
+            return prefix + body
+    raise RuntimeError(f"{body} has no violin or rifle bank to splice the emote bank below")
+
+
 class Library(rifle.Library):
     """Caches parsed ancestors; every body shares most of its chain."""
 
@@ -143,10 +153,10 @@ class Library(rifle.Library):
 
 
 def original_parent(library: Library, body: str) -> str:
-    """The supermodel the body's violin bank had before this bank was spliced below it."""
-    data = library.data(SPLICE_PREFIX + body)
+    """The supermodel the body's splice bank had before this bank was spliced below it."""
+    data = library.data(splice_name(body))
     if data is None or not mdl.binary(data):
-        raise RuntimeError(f"Expected a compiled violin bank for {body}")
+        raise RuntimeError(f"Expected a compiled {splice_name(body)}")
     parent = mdl.supermodel(data)
     if parent == bank_name(body):
         parent = mdl.supermodel(library.data(parent))
@@ -589,9 +599,9 @@ def finalize(library: Library, bodies) -> None:
         results = solve_body(library, body, reference)
         path.write_bytes(fitted_bank(library, body, results))
         library.invalidate(bank_name(body))
-        violin = ROOT / BANK_DIRECTORY / f"{SPLICE_PREFIX}{body}.mdl"
-        violin.write_bytes(spliced(violin.read_bytes(), bank_name(body)))
-        library.invalidate(SPLICE_PREFIX + body)
+        above = ROOT / BANK_DIRECTORY / f"{splice_name(body)}.mdl"
+        above.write_bytes(spliced(above.read_bytes(), bank_name(body)))
+        library.invalidate(splice_name(body))
         worst = max(results, key=lambda result: result["move"])
         short = max(results, key=lambda result: result["short"])
         print(f"finalized {path.name}: {len(results)} clips, largest palm move {worst['move'] * 100:.1f} cm "
@@ -621,8 +631,8 @@ def changed_tracks(library: Library, body: str) -> dict[str, dict[str, tuple]]:
     """clip -> joint -> (inherited, fitted) rotation tracks, after proving nothing else differs."""
     bank = library.model(bank_name(body))
     parent = original_parent(library, body)
-    if mdl.supermodel(library.data(SPLICE_PREFIX + body)) != bank_name(body) or bank.parent != parent:
-        raise ValueError(f"{body}: the emote bank is not spliced below the violin bank")
+    if mdl.supermodel(library.data(splice_name(body))) != bank_name(body) or bank.parent != parent:
+        raise ValueError(f"{body}: the emote bank is not spliced below {splice_name(body)}")
     if set(bank.clips) != set(emote_clips(library, body)):
         raise ValueError(f"{bank_name(body)}: unexpected clip inventory")
     changes: dict[str, dict[str, tuple]] = {}
@@ -768,9 +778,11 @@ def update_robe_banks(library: Library, bodies, apply: bool) -> None:
             if head in manifest.get("model_builds", {}):
                 manifest["model_builds"][head]["binarySha256"] = record["source_sha256"]
         # The robe catalog records the body banks a wearer inherits and the tools it trusts.
-        tracked = [f"{BANK_DIRECTORY}/{prefix}{body}.mdl" for body in bodies for prefix in (SPLICE_PREFIX, BANK_PREFIX)]
+        # Every fitted body's pair is recorded, also a body with no robe bank set (the male Droid), so the
+        # manifest check notices a splice bank that no longer inherits its emote bank.
+        tracked = [f"{BANK_DIRECTORY}/{name}.mdl" for body in bodies for name in (splice_name(body), bank_name(body))]
         for relative in tracked + ["tools/ExtendRobeAnimations.py"]:
-            if relative in manifest["files"] or relative.startswith(f"{BANK_DIRECTORY}/{BANK_PREFIX}"):
+            if relative in manifest["files"] or relative in tracked:
                 manifest["files"][relative] = generator.file_digest(ROOT / relative)
                 if relative in manifest.get("validation_tool_files", {}):
                     manifest["validation_tool_files"][relative] = manifest["files"][relative]
