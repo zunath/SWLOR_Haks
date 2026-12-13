@@ -426,14 +426,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--shader", action="append", help="check only this shader (repeatable)")
     parser.add_argument("--game-data", type=Path, default=DEFAULT_GAME_DATA,
                         help="the NWN:EE install's data folder (default: NWN_GAME_DATA or the Steam location)")
+    parser.add_argument("--require-install", action="store_true",
+                        help="fail instead of skipping when no install is found (BuildHaks.cmd)")
     args = parser.parse_args(argv)
-    materials = [] if args.shader else check_materials(ROOT, shipped_shaders(ROOT))
+    materials = check_materials(ROOT, shipped_shaders(ROOT))
     try:
         engine = load_engine_includes(args.game_data)
     except FileNotFoundError as error:
-        print(f"SKIPPED: shaders not compiled for mobile. {error}. Set NWN_GAME_DATA or pass --game-data "
+        verdict = "FAILED" if args.require_install else "SKIPPED"
+        print(f"{verdict}: shaders not compiled for mobile. {error}. Set NWN_GAME_DATA or pass --game-data "
               "to the install's data folder; the engine includes are read from it.")
-        return 1 if materials else 0
+        return 1 if materials or args.require_install else 0
     failures = check(engine=engine, glslang=args.glslang, only=args.shader)
     if failures or materials:
         shaders = sorted({failure.shader for failure in failures})

@@ -77,8 +77,9 @@ https://github.com/KhronosGroup/glslang/releases (check its published SHA-256),
 then add its `bin` folder to `PATH` or set `GLSLANG` to the full path of
 `bin\glslang.exe`. The engine's own shader includes are read from the local
 NWN:EE install's `data` folder (`NWN_GAME_DATA`, `--game-data`, or the default
-Steam location) and are never committed; without an install the shader compile
-is skipped with a message. Then run:
+Steam location) and are never committed. Without an install a direct run skips
+the shader compile with a message, and `BuildHaks.cmd` (which passes
+`--require-install`) fails. Then run:
 
 ```powershell
 python -B tools/CheckMobileShaders.py

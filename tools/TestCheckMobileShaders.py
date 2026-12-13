@@ -94,6 +94,22 @@ class CheckMobileShadersTests(unittest.TestCase):
         self.assertIn("SKIPPED: shaders not compiled for mobile", out.getvalue())
         self.assertIn("NWN_GAME_DATA", out.getvalue())
 
+    def test_a_haks_build_fails_without_an_install(self):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory, patch("sys.stdout", out), \
+                patch.object(mobile, "check", lambda **kwargs: self.fail("compiled without an install")):
+            status = mobile.main(["--game-data", directory, "--require-install"])
+        self.assertEqual(1, status)
+        self.assertIn("FAILED: shaders not compiled for mobile", out.getvalue())
+        self.assertIn("--require-install", Path(mobile.ROOT, "BuildHaks.cmd").read_text())
+
+    def test_a_single_shader_run_still_checks_materials(self):
+        with tempfile.TemporaryDirectory() as directory, patch("sys.stdout", io.StringIO()), \
+                patch.object(mobile, "check", lambda **kwargs: []), \
+                patch.object(mobile, "load_engine_includes", lambda game_data: {}), \
+                patch.object(mobile, "check_materials", lambda root, shaders: ["sw_item/x.mtr (fs_tint): rowSkin"]):
+            self.assertEqual(1, mobile.main(["--shader", "fs_tint", "--game-data", directory]))
+
     def test_shaders_included_by_others_and_non_shaders_are_not_compiled_alone(self):
         compiled = []
 
