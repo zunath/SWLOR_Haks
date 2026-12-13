@@ -1,4 +1,4 @@
-"""Female bodies play the emote clips with their arms fitted to their own proportions.
+"""Fitted bodies play the emote clips with their arms fitted to their own proportions.
 
 The checks that solve a fit need the installed game's data directory for the stock body
 parts and the stock dwarf and half-orc banks: set NWN_GAME_DATA, or install the Steam
@@ -19,8 +19,10 @@ ROOT = Path(__file__).resolve().parents[1]
 GAME_DATA = Path(os.environ.get(
     "NWN_GAME_DATA", r"C:\Program Files (x86)\Steam\steamapps\common\Neverwinter Nights\data"))
 HAS_GAME_DATA = (GAME_DATA / "nwn_base.key").is_file()
-# Bodies whose whole emote chain lives in the HAKs; dwarves and half-orcs pass through a stock bank.
+# Female bodies whose whole emote chain lives in the HAKs; dwarves and half-orcs pass through a stock bank.
 HAK_ONLY = ("pfh0", "pfe0", "pfz0")
+# Male bodies inherit every emote clip from the reference's banks, the waltz and hug included.
+MALE_HAK_ONLY = ("pme0", "pmz0")
 # The female `a_fa_int` bank owns these; the fit must leave them alone.
 OWN_CLIPS = ("custom49lp", "custom50lp", "custom50start")
 
@@ -34,12 +36,34 @@ class EmoteBodyFitTests(unittest.TestCase):
     def setUpClass(cls):
         cls.library = emote.Library(None)
 
-    def test_each_violin_bank_inherits_its_emote_bank(self):
+    def test_each_bodys_lowest_bank_inherits_its_emote_bank(self):
         for body in emote.BODIES:
             with self.subTest(body=body):
-                violin = (ROOT / emote.BANK_DIRECTORY / f"{emote.SPLICE_PREFIX}{body}.mdl").read_bytes()
-                self.assertEqual(emote.bank_name(body), mdl.supermodel(violin))
-                self.assertNotIn(bank(body).parent, ("", emote.bank_name(body), emote.SPLICE_PREFIX + body))
+                above = (ROOT / emote.BANK_DIRECTORY / f"{emote.splice_name(body)}.mdl").read_bytes()
+                self.assertEqual(emote.bank_name(body), mdl.supermodel(above))
+                self.assertNotIn(bank(body).parent, ("", emote.bank_name(body), emote.splice_name(body)))
+
+    def test_the_emote_bank_goes_below_the_violin_bank_where_a_body_has_one(self):
+        # The male Droid has no violin bank, so its rifle bank is the lowest bank it owns.
+        self.assertEqual("a_rfl_pmz0", emote.splice_name("pmz0"))
+        for body in emote.BODIES:
+            if body != "pmz0":
+                with self.subTest(body=body):
+                    self.assertEqual("a_vio_" + body, emote.splice_name(body))
+
+    def test_the_robe_manifest_records_every_emote_and_splice_bank(self):
+        import GenerateRobeRgbModels as generator
+        files = json.loads((ROOT / "tools" / "RobeRgbModels.json").read_bytes())["files"]
+        for body in emote.BODIES:
+            for name in (emote.splice_name(body), emote.bank_name(body)):
+                with self.subTest(bank=name):
+                    relative = f"{emote.BANK_DIRECTORY}/{name}.mdl"
+                    self.assertEqual(generator.file_digest(ROOT / relative), files.get(relative))
+
+    def test_every_playable_non_reference_body_is_fitted(self):
+        # Human, Elf, Dwarf, Half-Orc and Droid rigs carry the playable species; the male human is the reference.
+        expected = {f"p{gender}{race}0" for gender in "mf" for race in "hedoz"} - {emote.REFERENCE}
+        self.assertEqual(expected, set(emote.BODIES))
 
     def test_banks_hold_only_emote_clips(self):
         names = {f"custom{number}{phase}" for number in emote.EMOTES for phase in emote.PHASES}
@@ -53,6 +77,10 @@ class EmoteBodyFitTests(unittest.TestCase):
         for body in HAK_ONLY:
             with self.subTest(body=body):
                 self.assertEqual(set(), set(OWN_CLIPS) & set(bank(body).clips))
+                self.assertEqual(sorted(bank(body).clips), emote.emote_clips(self.library, body))
+        for body in MALE_HAK_ONLY:
+            with self.subTest(body=body):
+                self.assertLessEqual(set(OWN_CLIPS), set(bank(body).clips))
                 self.assertEqual(sorted(bank(body).clips), emote.emote_clips(self.library, body))
 
     def test_banks_repeat_the_inherited_clips_except_arm_rotations(self):
