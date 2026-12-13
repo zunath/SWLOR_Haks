@@ -1,4 +1,4 @@
-"""Creature shadow meshes must be closed and creature skeletons well formed.
+"""Creature shadow meshes must be closed and model skeletons well formed.
 
 Shadow-only trimeshes (swshadeNN) feed the client's stencil shadow volumes,
 which assume every edge is shared by exactly two faces.
@@ -10,6 +10,8 @@ direction. A non-unit orientation on the node an effect is attached to
 scales that direction below the target, so the loop never ends and every
 client that sees the effect freezes. The Jungle Bug (c_wasp) froze its
 observers that way when Force Burst's kinetic impact played on it.
+Creature, vehicle and placeable models are checked; the Lief fog placeables
+(zlc_a40 to zlc_a42) shipped the same defect on their smoke emitter.
 """
 from collections import Counter
 import math
@@ -22,7 +24,9 @@ import CompileModels as mdl
 HAKS = Path(__file__).resolve().parents[1]
 CREATURES = HAKS / 'sw_cr_creature'
 CREATURE_FOLDERS = (CREATURES, HAKS / 'sw_cr_vehicle')
+PLACEABLE_FOLDERS = tuple(HAKS / name for name in ('sw_plc', 'sw_plc_cep', 'sw_plc_mdrn', 'sw_plc_swtor'))
 JUNGLE_BUG = CREATURES / 'c_wasp.mdl'
+FOG_PLACEABLE = HAKS / 'sw_plc_cep' / 'zlc_a40.mdl'
 
 
 def shadow_models():
@@ -55,8 +59,8 @@ def orientation_keys(data):
                     yield name, struct.unpack_from('<4f', data, 12 + values + (start + row * columns) * 4)
 
 
-def compiled_creature_models():
-    for folder in CREATURE_FOLDERS:
+def compiled_models(folders):
+    for folder in folders:
         for path in sorted(folder.glob('*.mdl')):
             data = path.read_bytes()
             if data[:4] == b'\0\0\0\0':
@@ -101,8 +105,14 @@ class CreatureShadowMeshTests(unittest.TestCase):
                 self.assertGreater(smallest, 1e-7)
 
     def test_creature_orientations_are_unit_quaternions(self):
-        models = list(compiled_creature_models())
-        self.assertIn(JUNGLE_BUG, [path for path, _ in models])
+        self.assert_unit_orientations(CREATURE_FOLDERS, JUNGLE_BUG)
+
+    def test_placeable_orientations_are_unit_quaternions(self):
+        self.assert_unit_orientations(PLACEABLE_FOLDERS, FOG_PLACEABLE)
+
+    def assert_unit_orientations(self, folders, expected_model):
+        models = list(compiled_models(folders))
+        self.assertIn(expected_model, [path for path, _ in models])
         bad = []
         for path, data in models:
             for name, quaternion in orientation_keys(data):
