@@ -61,6 +61,43 @@ stale generated outputs; the regular tint audit also runs this check.
 
 If you have any questions or issues please contact us on the Discord.
 
+## Mobile shaders
+
+Mobile NWN:EE compiles every shader as GLSL ES 1.00 with `MOBILE` defined. One
+shader that fails there leaves mobile players with a grey or missing 3D view, so
+every shader in the HAKs must compile for mobile. Keep desktop-only GLSL (integer
+bitwise operators, `texelFetch`, `textureSize`, `texture()`, uniform initializers,
+implicit int-to-float math, `dFdx`/`dFdy` without `GL_OES_standard_derivatives`)
+behind `#ifndef MOBILE`, and make every material set the uniforms whose defaults
+only desktop can declare.
+
+The check needs Khronos glslang. `BuildHaks.cmd` stops without it. On Windows,
+unzip the `windows-x86_64-release` zip from
+https://github.com/KhronosGroup/glslang/releases (check its published SHA-256),
+then add its `bin` folder to `PATH` or set `GLSLANG` to the full path of
+`bin\glslang.exe`. The engine's own shader includes are read from the local
+NWN:EE install's `data` folder (`NWN_GAME_DATA`, `--game-data`, or the default
+Steam location) and are never committed; without an install the shader compile
+is skipped with a message. Then run:
+
+```powershell
+python -B tools/CheckMobileShaders.py
+python -B -m unittest discover -s tools -p TestCheckMobileShaders.py
+```
+
+Each shader is compiled in all 24 quality, lighting, keyhole, and gamma
+configurations, and again without `GL_OES_standard_derivatives` when it uses
+derivatives. glslang enforces the GLSL ES 1.00 Appendix A loop and indexing
+limits that the stock mobile shaders meet. The stock lighting, PLT, and
+post-process shaders break three of them (non-constant loop bounds and
+variable array indexing), so those three are not enforced; a unit test fails
+once the engine includes stop breaking them. Each run prints where its prelude
+may differ from the real mobile one, which a desktop install does not contain.
+
+`BuildHaks.cmd` runs the same check, so a HAK build stops on a shader mobile
+cannot compile. After a client update, update `BUILD_VERSION` and
+`BUILD_REVISION` in the script.
+
 ## Model compiler
 
 Use CleanModels CLI v4.4.2 bundled with [cleanmodels-qt v1.1.7](https://github.com/plenarius/cleanmodels-qt/releases/tag/v1.1.7).

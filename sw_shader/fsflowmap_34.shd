@@ -104,7 +104,12 @@ void SetupSlidingShaderInputs()
 		vTexCoords = vVertexTexCoords.xy;
 		
 		//get just the decimal portion of the tick
+#ifdef MOBILE
+		// GLSL ES never converts int to float implicitly.
+		float fTick = float(worldtimerTimeOfDay)/1000.0;
+#else
 		float fTick = worldtimerTimeOfDay/1000.0;
+#endif
 		
 		vec2 vFlowMap = fFlowMapMod * texture2D(texUnit6, vTexCoords).rg * 2.0 - 1.0;
 
