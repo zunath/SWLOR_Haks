@@ -13,6 +13,7 @@ import unittest
 import ChestSkirtBindings as skirts
 import CompileModels as mdl
 import FillEmoteFlapTracks as flaps
+import GenerateEmoteBodyFit as emote
 import GenerateTintMapAssets as tint
 from NeckSkinBindings import body_model
 from RobePoseAudit import Model, rotate
@@ -56,7 +57,13 @@ class EmoteFlapTrackTests(unittest.TestCase):
     def test_wearers_play_the_filled_emotes_and_only_humans_and_bothans_reach_the_flaps(self):
         for root in WEARERS:
             with self.subTest(root=root):
-                owners = library().owners(mdl.supermodel(tint.find_active_models()[root].read_bytes()))
+                start = mdl.supermodel(tint.find_active_models()[root].read_bytes())
+                if root in emote.BODIES:
+                    # A fitted body plays its own copy of each emote. That copy repeats the library's clip
+                    # except for the arms (TestEmoteBodyFit), so the flap keys are those of the bank below it.
+                    self.assertEqual(emote.bank_name(root), library().owners(start)['custom52lp'])
+                    start = mdl.supermodel(tint.find_active_models()[emote.bank_name(root)].read_bytes())
+                owners = library().owners(start)
                 self.assertEqual('a_ba_non_combat', owners['custom52lp'])
                 self.assertTrue({clip for clip, owner in owners.items() if owner in self.models and flaps.EMOTE.fullmatch(clip)})
                 body = body_model(tint.find_active_models()[root].read_bytes())

@@ -38,8 +38,14 @@ def shader_source(profile: str) -> str:
 #define HEIGHT_MAP 0
 #define SELF_ILLUMINATION_MAP {emission}
 #define ENVIRONMENT_MAP {environment}
+#ifdef MOBILE
+#ifdef GL_OES_standard_derivatives
+#extension GL_OES_standard_derivatives : enable
+#endif
+#endif
 #include "inc_standard"
 #include "inc_hd_tint"
+void main() {{ RenderHeadTint(); }}
 '''
 
 

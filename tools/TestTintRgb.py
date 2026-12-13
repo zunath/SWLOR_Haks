@@ -168,7 +168,8 @@ def main():
             finally:
                 test.delete_program(program)
             # The previous palette-only renderer must fail the reported green fixture.
-            legacy = fragment.replace("if (v >= 1.0)", "if (v >= 4.0)")
+            # Custom rows reach 2^24 + 1; no encoded color reaches this threshold.
+            legacy = fragment.replace("if (v >= 1.0)", "if (v >= 1.0e9)")
             program = test.program(legacy)
             try:
                 actual = test.sample(program, 1, 0, rgb=(7, 205, 228, 197))

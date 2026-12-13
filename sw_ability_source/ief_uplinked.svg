@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="70%">
+      <stop offset="0" stop-color="#4a1414"/>
+      <stop offset="0.6" stop-color="#1a0606"/>
+      <stop offset="1" stop-color="#050101"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f4faff"/>
+      <stop offset="0.45" stop-color="#9cbcdc"/>
+      <stop offset="1" stop-color="#3a5674"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4f7aa6"/>
+      <stop offset="1" stop-color="#14223a"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#c41e06"/>
+      <stop offset="0.5" stop-color="#ff7414"/>
+      <stop offset="1" stop-color="#ffe680"/>
+    </linearGradient>
+    <linearGradient id="bolt" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fffbd6"/>
+      <stop offset="0.5" stop-color="#ffd53a"/>
+      <stop offset="1" stop-color="#d08800"/>
+    </linearGradient>
+    <linearGradient id="ice" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.5" stop-color="#8ee4ff"/>
+      <stop offset="1" stop-color="#2286c8"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="9"/>
+    </filter>
+    <!-- heater shield -->
+    <path id="shield" d="M512 70 C640 130 770 150 880 150 C880 470 790 760 512 960 C234 760 144 470 144 150 C254 150 384 130 512 70 Z"/>
+    <path id="inner" d="M512 140 C622 190 728 208 812 212 C806 480 728 718 512 884 C296 718 218 480 212 212 C296 208 402 190 512 140 Z"/>
+    <clipPath id="innerclip"><use xlink:href="#inner"/></clipPath>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+
+  <use xlink:href="#shield" fill="#000" opacity="0.65" transform="translate(16 22)" filter="url(#soft)"/>
+  <use xlink:href="#shield" fill="#6aa8ff" opacity="0.3" filter="url(#glow)"/>
+  <use xlink:href="#shield" fill="url(#rim)" stroke="#0a111c" stroke-width="22"/>
+  <use xlink:href="#inner" fill="url(#face)" stroke="#0a111c" stroke-width="14"/>
+
+  <g clip-path="url(#innerclip)">
+    <ellipse cx="380" cy="300" rx="110" ry="190" fill="#ffffff" opacity="0.16" filter="url(#soft)" transform="rotate(-24 380 300)"/>
+
+    <!-- fire glyph, upper left -->
+    <g transform="translate(355 400)">
+      <path d="M0 140 C-100 110 -105 0 -45 -70 C-35 -15 -5 -5 5 -40 C0 -100 35 -165 80 -205 C70 -120 130 -70 125 25 C120 105 75 140 0 140 Z" fill="#ff5a10" opacity="0.6" filter="url(#glow)"/>
+      <path d="M0 140 C-100 110 -105 0 -45 -70 C-35 -15 -5 -5 5 -40 C0 -100 35 -165 80 -205 C70 -120 130 -70 125 25 C120 105 75 140 0 140 Z" fill="url(#flame)" stroke="#2c0601" stroke-width="16" stroke-linejoin="round"/>
+      <path d="M12 118 C-36 98 -32 40 0 4 C10 40 44 36 50 -10 C78 38 82 96 12 118 Z" fill="#fff1a8"/>
+    </g>
+
+    <!-- lightning glyph, upper right -->
+    <g transform="translate(655 395)">
+      <path d="M40 -215 L-100 30 L-10 30 L-60 215 L110 -45 L20 -45 L80 -215 Z" fill="#ffd23a" opacity="0.55" filter="url(#glow)"/>
+      <path d="M40 -215 L-100 30 L-10 30 L-60 215 L110 -45 L20 -45 L80 -215 Z" fill="url(#bolt)" stroke="#2e1e00" stroke-width="16" stroke-linejoin="round"/>
+      <path d="M48 -180 L-54 12 L-22 12" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    </g>
+
+    <!-- ice glyph, bottom -->
+    <g transform="translate(565 700) scale(1.12)">
+      <path d="M0 -125 L72 -25 L42 110 L-42 110 L-72 -25 Z" fill="#8ee4ff" opacity="0.55" filter="url(#glow)"/>
+      <path d="M0 -125 L72 -25 L42 110 L-42 110 L-72 -25 Z" fill="url(#ice)" stroke="#05233a" stroke-width="16" stroke-linejoin="round"/>
+      <path d="M0 -125 L0 110 M-72 -25 L72 -25" stroke="#05233a" stroke-width="8" opacity="0.5"/>
+      <path d="M-22 -96 L-46 -30 L-16 -30 Z" fill="#ffffff" opacity="0.9"/>
+    </g>
+
+    <!-- the breach: a glowing red crack down the shield -->
+    <path d="M470 60 L540 230 L455 360 L565 500 L470 640 L405 770 L440 980" fill="none" stroke="#ff2a1a" stroke-width="70" opacity="0.55" filter="url(#glow)" stroke-linejoin="round"/>
+    <path d="M470 60 L540 230 L455 360 L565 500 L470 640 L405 770 L440 980" fill="none" stroke="#070a10" stroke-width="44" stroke-linejoin="round"/>
+    <path d="M470 60 L540 230 L455 360 L565 500 L470 640 L405 770 L440 980" fill="none" stroke="#ff5a44" stroke-width="16" stroke-linejoin="round"/>
+    <path d="M565 500 L700 560 L840 540" fill="none" stroke="#070a10" stroke-width="28" stroke-linejoin="round"/>
+    <path d="M565 500 L700 560 L840 540" fill="none" stroke="#ff7a5c" stroke-width="9" stroke-linejoin="round"/>
+    <path d="M455 360 L320 300 L190 330" fill="none" stroke="#070a10" stroke-width="28" stroke-linejoin="round"/>
+    <path d="M455 360 L320 300 L190 330" fill="none" stroke="#ff7a5c" stroke-width="9" stroke-linejoin="round"/>
+  </g>
+
+  <!-- the rim breaks where the crack runs out -->
+  <path d="M458 62 L512 70 L560 92 L540 160 L480 150 Z" fill="#070a10"/>
+  <path d="M420 880 L470 900 L490 940 L460 950 L430 930 Z" fill="#070a10"/>
+</svg>

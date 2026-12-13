@@ -3,7 +3,11 @@ uniform sampler2D texUnit1;
 #endif
 // Head lip/detail textures already occupy slot 8; coatings use the unused height-map slot.
 uniform sampler2D texUnit4;
+#ifdef MOBILE
+uniform float progFxCoat;
+#else
 uniform float progFxCoat = 0.0;
+#endif
 vec4 SampleHeadProgFxCoat(vec2 uv)
 {
     // Four by two cells of 256 texels; each cell repeats like its source texture.
@@ -29,10 +33,68 @@ uniform sampler2D texUnit8;
 uniform sampler2D texUnit9;
 uniform sampler2D texUnit10;
 uniform float PLTscheme[15];
+#ifdef MOBILE
+uniform float useNativePalette;
+#else
 uniform float useNativePalette = 0.0;
+#endif
 uniform float tintMapWidth;
 uniform float tintMapHeight;
 // BC4 shade maps store a uniform dye category in the MTR instead of every texel.
+#ifdef MOBILE
+uniform float constantTintLayer;
+uniform float useTexture1Alpha;
+uniform float useTexture9Alpha;
+uniform float rowSkin;
+uniform float rowHair;
+uniform float rowMetal1;
+uniform float rowMetal2;
+uniform float rowCloth1;
+uniform float rowCloth2;
+uniform float rowLeath1;
+uniform float rowLeath2;
+uniform float rowTat1;
+uniform float rowTat2;
+uniform float skinGain;
+uniform float skinNeutralShade;
+uniform float hairGain;
+uniform float hairSaturation;
+uniform float hairShadePower;
+uniform float hairFilter;
+uniform float scalpShadeScale;
+uniform float scalpShadeBase;
+uniform float scalpMaxU;
+uniform float scalpStartV;
+uniform float scalpEndV;
+uniform float hairMatte;
+uniform float hairReflectivity;
+uniform float metalReflectanceScale;
+uniform float clampEyeLayer;
+uniform float clampEyeLayer2;
+uniform float eyeContour;
+uniform float lipMode;
+uniform float lipU0;
+uniform float lipV0;
+uniform float lipUSpan;
+uniform float lipVSpan;
+uniform float maskMode;
+uniform float alphaCutoff;
+uniform float maskSoftWidth;
+uniform float maskWrapUV;
+uniform float texture9Cutoff;
+uniform float forceOpaque;
+uniform float detailDiffuse;
+uniform float detailSkinGain;
+uniform float detailGlowChannel;
+uniform float detailGlowGain;
+uniform float glowMinLayer;
+uniform float glowMaxLayer;
+uniform float glowLayerFromMask;
+uniform float glowWholeSurface;
+uniform float glowGain;
+uniform float glowHueGain;
+uniform float glowCompression;
+#else
 uniform float constantTintLayer = -1.0;
 uniform float useTexture1Alpha = 0.0;
 uniform float useTexture9Alpha = 0.0;
@@ -85,6 +147,7 @@ uniform float glowWholeSurface = 0.0;
 uniform float glowGain = 1.75;
 uniform float glowHueGain = 0.16;
 uniform float glowCompression = 0.32;
+#endif
 
 vec4 HeadPalette(vec2 uv)
 {
@@ -151,11 +214,13 @@ vec4 HeadTint(float layer, float g, vec2 uv, vec2 size)
     vec3 decodedRgb = vec3(0.0);
     if (v >= 1.0)
     {
-        float rgbBits = v < 2.0
-            ? (v - 1.0) * 8388608.0
-            : (v - 2.0) * 4194304.0 + 8388608.0;
-        decodedRgb = vec3(floor(rgbBits / 65536.0),
-            mod(floor(rgbBits / 256.0), 256.0), mod(rgbBits, 256.0)) / 255.0;
+        // Match TintMapShaderColor.Encode and the shared equipment shaders.
+        // Whole-number rows survive the engine's six-decimal uniform transport.
+        float rgbBits = v - 1.0;
+        float rgbRed = floor(rgbBits / 65536.0);
+        float rgbGreenBlue = rgbBits - rgbRed * 65536.0;
+        float rgbGreen = floor(rgbGreenBlue / 256.0);
+        decodedRgb = vec3(rgbRed, rgbGreen, rgbGreenBlue - rgbGreen * 256.0) / 255.0;
     }
     if (skinNeutralShade > 0.5 && layer < 0.5)
     {
@@ -360,7 +425,11 @@ float HeadTintShade(vec2 uv, vec2 size)
 {
     // Preserve native close shading, then use prefiltered mips as texels minify.
     vec2 texels = uv*size;
+#if !defined(MOBILE) || defined(GL_OES_standard_derivatives)
     float far = clamp(max(length(dFdx(texels)),length(dFdy(texels)))-1.0,0.0,1.0);
+#else
+    float far = 0.0;
+#endif
     return mix(texture2D(texUnit7,fract(uv),-10.0).r,texture2D(texUnit7,uv).r,far);
 }
 
@@ -377,7 +446,7 @@ float HeadTintLayer(sampler2D mask, vec2 uv, vec2 size)
     return floor(clamp(encodedLayer,0.0,0.9999)*10.0);
 }
 
-void main()
+void RenderHeadTint()
 {
     vec2 size = max(vec2(tintMapWidth,tintMapHeight),vec2(1.0));
     vec2 uv = fract(vVertexTexCoords);
@@ -501,7 +570,11 @@ void main()
         if (maskMode>3.5 && !(layer>0.5 && layer<1.5)) coverage = 1.0;
         if (maskMode>2.5)
         {
+#if !defined(MOBILE) || defined(GL_OES_standard_derivatives)
             float width = clamp(fwidth(coverage),1.0/255.0,maskSoftWidth);
+#else
+            float width = 1.0/255.0;
+#endif
             outputAlpha *= smoothstep(alphaCutoff-width,alphaCutoff+width,coverage);
             if (outputAlpha<=0.0) discard;
         }

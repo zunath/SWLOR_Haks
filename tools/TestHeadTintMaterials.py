@@ -288,7 +288,7 @@ def check_head_glow_fog(test, engine):
     """Keep masked eye/lens emission visible through fog; fog ordinary surfaces."""
     root = head.ROOT / 'sw_shader'
     include = (root / 'inc_hd_tint.shd').read_text()
-    prefix = include[:include.index('void main()')]
+    prefix = include[:include.index('void RenderHeadTint()')]
     vertex = '''#version 120
 varying float fFogFragCoord;
 uniform float probeFog;
@@ -336,7 +336,7 @@ void main() {
             '#define LIGHTING 1', '#define LIGHTING 0').replace('#define KEYHOLING 1', '#define KEYHOLING 0')
 
         def program(text, gamma, correction):
-            source = engine.source(name, True, (1, 0, gamma, 0, 0), override=wrapper.replace(
+            source = engine.source(name, True, (1, 0, gamma, 0, 0), override=wrapper.replace('void main() { RenderHeadTint(); }', '').replace(
                 '#include "inc_hd_tint"', text))
             source, count = re.subn(r'(#define COLOR_CORRECTION_TYPE\s+)\S+',
                                     lambda match: match[1] + str(correction), source, count=1)
@@ -397,7 +397,7 @@ def check_head_layer_filtering(test, engine):
     """Minified/oblique mipmapped masks must retain their base-level categories."""
     root = head.ROOT / 'sw_shader'
     include = (root / 'inc_hd_tint.shd').read_text()
-    prefix = include[:include.index('void main()')]
+    prefix = include[:include.index('void RenderHeadTint()')]
     probe = '''
 void main() {
     gl_FragColor = vec4(HeadTintLayer(texUnit7,vVertexTexCoords,vec2(64.0))/10.0,
@@ -449,7 +449,8 @@ void main() {
             try:
                 for source in (prefix, filtered, biased_shades):
                     programs.append(test.program(engine.source(name, True, (1, 0, 0, 0, 0),
-                        override=wrapper.replace('#include "inc_hd_tint"', source+probe)), vertex))
+                        override=wrapper.replace('void main() { RenderHeadTint(); }', '').replace(
+                            '#include "inc_hd_tint"', source+probe)), vertex))
                 for scale_x, scale_y in ((3.1, 0.07), (0.07, 3.1), (1.3, 0.1),
                                          (0.02, 0.02), (0.09375, 0.09375)):
                     oblique_minified = scale_x > 1 or scale_y > 1
@@ -525,9 +526,8 @@ def check_constant_tint_layers(test, game_data):
                                 for key, value in head.feature_defaults().items():
                                     test.scalar(test.location(program, key.encode()), value)
                                 for index, row in enumerate(rows):
-                                    rgb = ((17 + index*21) << 16) | (85 << 8) | 133
-                                    value = (1 + rgb/8388608 if rgb < 8388608
-                                             else 2 + (rgb-8388608)/4194304) if custom else index/12
+                                    rgb = (17 + index*21, 85, 133)
+                                    value = tint.client_parameter(tint.encode_custom_rgb(rgb)) if custom else index/12
                                     test.scalar(test.location(program, row.encode()), value)
                                 test.scalar(test.location(program, b'hairFilter'), filtered)
                                 test.scalar(test.location(program, b'constantTintLayer'), constant)
@@ -542,8 +542,8 @@ def check_constant_tint_layers(test, game_data):
             for key, value in head.feature_defaults().items():
                 test.scalar(test.location(program, key.encode()), value)
             for index, row in enumerate(rows):
-                rgb = ((17 + index*21) << 16) | (85 << 8) | 133
-                encoded = 1 + rgb/8388608 if rgb < 8388608 else 2 + (rgb-8388608)/4194304
+                rgb = (17 + index*21, 85, 133)
+                encoded = tint.client_parameter(tint.encode_custom_rgb(rgb))
                 test.scalar(test.location(program, row.encode()), encoded)
             test.scalar(test.location(program, b'constantTintLayer'), -1)
             expected = test.sample(program, 1, .8, color=True,

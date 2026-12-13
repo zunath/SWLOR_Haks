@@ -80,29 +80,43 @@ class PaletteSwatchLookupTests(unittest.TestCase):
         for group, (palette_row, _) in enumerate(tint.PALETTE_LOOKUP_GROUPS):
             midtones = [tuple(int(v) for v in self.pixels[palette_row + color, 128, 2::-1]) for color in range(176)]
             for color, midtone in enumerate(midtones):
-                if color in tint.PALETTE_TEXTURED_COLORS:
+                if color in tint.PALETTE_TEXTURED_COLORS[group]:
                     continue  # see test_custom_colors_never_take_the_rust_swatchs_texture
                 with self.subTest(group=group, color=color):
                     # Equal midtones resolve to the lowest ID, like the editor's closest-swatch lookup.
                     self.assertEqual(midtones.index(midtone), pick(self.pixels, group, midtone))
 
-    def test_only_the_rust_swatch_is_textured(self):
-        # A textured row's shade alternates between two ramps instead of rising; every
-        # other row is a smooth ramp. A new textured row must join PALETTE_TEXTURED_COLORS.
+    def test_textured_rows_are_the_rows_that_are_not_ramps(self):
+        # Every row custom RGB borrows must be a smooth ramp of its midtone's hue. The
+        # rust row's shade alternates between two ramps (ripple); the metal effect rows
+        # jump between bands, or carry a hue their near-neutral midtone does not have
+        # (copper under steel grey). A new such row must join PALETTE_TEXTURED_COLORS.
         luminance = np.array(shading.RGB_LUMINANCE)
+        chroma_u, chroma_v = np.array(shading.RGB_CHROMA_U), np.array(shading.RGB_CHROMA_V)
         for group, (palette_row, _) in enumerate(tint.PALETTE_LOOKUP_GROUPS):
-            rows = self.pixels[palette_row:palette_row + 176, :, 2::-1].astype(float) @ luminance
+            colors = self.pixels[palette_row:palette_row + 176, :, 2::-1].astype(float)
+            rows = colors @ luminance
             ripple = np.abs(rows[:, 1:-1] - (rows[:, :-2] + rows[:, 2:]) / 2).mean(1)
+            jump = np.abs(np.diff(colors, axis=1)).max(2).max(1)
+            offset = colors - rows[..., None]
+            chroma = np.hypot(offset @ chroma_u, offset @ chroma_v)
+            foreign_hue = (chroma[:, 128] < 8) & (chroma.max(1) > 20)
+            textured = {int(c) for c in np.flatnonzero((ripple > 10) | (jump > 30) | foreign_hue)}
             with self.subTest(group=group):
-                self.assertEqual(set(tint.PALETTE_TEXTURED_COLORS), {int(c) for c in np.flatnonzero(ripple > 10)})
-                self.assertLess(np.delete(ripple, list(tint.PALETTE_TEXTURED_COLORS)).max(), 2)
+                self.assertEqual(set(tint.PALETTE_TEXTURED_COLORS[group]), textured)
+                smooth = np.delete(np.arange(176), list(tint.PALETTE_TEXTURED_COLORS[group]))
+                self.assertLess(ripple[smooth].max(), 2)
+                self.assertLess(jump[smooth].max(), 25)
+        self.assertEqual({175} | set(range(48, 56)), set(tint.PALETTE_TEXTURED_COLORS[2]), "metal")
 
     def test_custom_colors_never_take_the_rust_swatchs_texture(self):
         # Bug report 2026-12: custom picker colors near the rust swatch (color 175,
         # midtone 114,97,32 on every layer) sometimes rendered with its rusted texture.
-        lookup = self.pixels[tint.PALETTE_LOOKUP_BASE_ROW:, :, :3]
-        for textured in tint.PALETTE_TEXTURED_COLORS:
-            self.assertFalse((lookup == textured).any(), f"color {textured} is an RGB candidate")
+        for group in range(len(tint.PALETTE_LOOKUP_GROUPS)):
+            first = tint.PALETTE_LOOKUP_BASE_ROW + group * tint.PALETTE_LOOKUP_ROWS_PER_GROUP
+            lookup = self.pixels[first:first + tint.PALETTE_LOOKUP_ROWS_PER_GROUP, :, :3]
+            for textured in tint.PALETTE_TEXTURED_COLORS[group]:
+                self.assertFalse((lookup == textured).any(), f"group {group} color {textured} is an RGB candidate")
         luminance = np.array(shading.RGB_LUMINANCE)
         rng = np.random.default_rng(20261206)
         for group, (palette_row, _) in enumerate(tint.PALETTE_LOOKUP_GROUPS):
@@ -112,7 +126,7 @@ class PaletteSwatchLookupTests(unittest.TestCase):
                 rgb = tuple(int(np.clip(a + b, 0, 255)) for a, b in zip(rust, offset))
                 with self.subTest(group=group, rgb=rgb):
                     color, shades = shade_rgb(self.pixels, group, rgb)
-                    self.assertNotIn(color, tint.PALETTE_TEXTURED_COLORS)
+                    self.assertNotIn(color, tint.PALETTE_TEXTURED_COLORS[group])
                     ramp = np.array(shades)[:, :3] @ luminance
                     ripple = np.abs(ramp[1:-1] - (ramp[:-2] + ramp[2:]) / 2).mean() * 255
                     self.assertLess(ripple, 2)
@@ -120,6 +134,46 @@ class PaletteSwatchLookupTests(unittest.TestCase):
         row = row_shades(self.pixels, tint.PALETTE_LOOKUP_GROUPS[CLOTH][0] + 175)
         ramp = np.array(shading.custom_rgb_shades((114, 97, 32), row, row))[:, :3] @ luminance
         self.assertGreater(np.abs(ramp[1:-1] - (ramp[:-2] + ramp[2:]) / 2).mean() * 255, 10)
+
+    def test_dark_custom_metal_keeps_its_own_color(self):
+        # Bug report 2026-12-09: dark custom metal from the picker's bottom-left took the
+        # metal effect rows. 56,43,43 and 46,56,54 took copper-to-steel rows 52 and 53
+        # and rendered bright peach and gold; navy took rainbow rows 48 and 49. A dark
+        # custom color now darkens and brightens as itself: no shade at or below the
+        # midtone is brighter than the color, and none takes a hue the color lacks.
+        luminance = np.array(shading.RGB_LUMINANCE)
+        basis = np.array((shading.RGB_CHROMA_U, shading.RGB_CHROMA_V)).T
+
+        def chroma(values):
+            return (values - (values @ luminance)[..., None]) @ basis
+
+        for rgb in ((56, 43, 43), (46, 56, 54), (51, 51, 51), (52, 52, 52), (40, 30, 30),
+                    (12, 0, 82), (0, 0, 47), (10, 10, 40), (5, 5, 25), (0, 0, 90)):
+            with self.subTest(rgb=rgb):
+                color, shades = shade_rgb(self.pixels, 2, rgb)
+                self.assertNotIn(color, tint.PALETTE_METAL_EFFECT_COLORS)
+                values = np.array(shades)[:, :3] * 255
+                ramp = values @ luminance
+                self.assertLessEqual((np.maximum.accumulate(ramp) - ramp).max(), 4.0, "shades rise steadily")
+                self.assertLessEqual(values[:129].max(), max(rgb) + 1)
+                # A near-neutral color stays near-neutral; a colored one keeps its hue
+                # within the palette rows' own drift from shadow to highlight.
+                own, shaded = chroma(np.array(rgb, float)), chroma(values)
+                strength = np.linalg.norm(shaded, axis=1)
+                if np.linalg.norm(own) < 16:
+                    self.assertLessEqual(strength.max(), 16)
+                else:
+                    visible = strength > 8
+                    cosine = shaded[visible] @ own / strength[visible] / np.linalg.norm(own)
+                    self.assertGreater(cosine.min(), np.cos(np.radians(40)))
+        # Control: shaded with the copper-to-steel row 52, 56,43,43 turned bright peach in shadow.
+        metal = tint.PALETTE_LOOKUP_GROUPS[2][0]
+        peach = np.array(shading.custom_rgb_shades((56, 43, 43), row_shades(self.pixels, metal + 52),
+                                                   row_shades(self.pixels, metal))[64][:3]) * 255
+        self.assertGreater(peach[0], 90, "control: row 52 lit the shadow peach")
+        navy = np.array(shading.custom_rgb_shades((10, 10, 40), row_shades(self.pixels, metal + 49),
+                                                  row_shades(self.pixels, metal)))[:, :3] * 255
+        self.assertGreater((navy[:, 1] - navy[:, 2]).max(), 30, "control: rainbow row 49 turned navy teal-green")
 
     def test_duplicate_reflective_black_is_never_selected(self):
         for group, (palette_row, _) in enumerate(tint.PALETTE_LOOKUP_GROUPS):
@@ -131,7 +185,7 @@ class PaletteSwatchLookupTests(unittest.TestCase):
         colors = rng.integers(0, 256, (3000, 3))
         for group, (palette_row, _) in enumerate(tint.PALETTE_LOOKUP_GROUPS):
             midtones = self.pixels[palette_row:palette_row + 176, 128, 2::-1].astype(float)
-            midtones[list(tint.PALETTE_TEXTURED_COLORS)] = np.inf  # never RGB candidates
+            midtones[list(tint.PALETTE_TEXTURED_COLORS[group])] = np.inf  # never RGB candidates
             exact = 0
             for rgb in colors:
                 distances = np.sqrt(((midtones - rgb) ** 2).sum(1))
@@ -144,7 +198,7 @@ class PaletteSwatchLookupTests(unittest.TestCase):
         for group, (palette_row, _) in enumerate(tint.PALETTE_LOOKUP_GROUPS):
             first = row_shades(self.pixels, palette_row)
             for color in range(176):
-                if color in tint.PALETTE_TEXTURED_COLORS:
+                if color in tint.PALETTE_TEXTURED_COLORS[group]:
                     continue  # never shades RGB: test_custom_colors_never_take_the_rust_swatchs_texture
                 row = row_shades(self.pixels, palette_row + color)
                 midtone = tuple(int(v) for v in self.pixels[palette_row + color, 128, 2::-1])
