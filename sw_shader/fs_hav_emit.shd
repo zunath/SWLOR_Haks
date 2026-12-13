@@ -21,6 +21,14 @@
 #define SELF_ILLUMINATION_MAP 0
 #define ENVIRONMENT_MAP 1
 
+#ifdef MOBILE
+// GLSL ES 1.00 needs this extension for dFdx/dFdy; without it the tint mask
+// keeps its level-0 shade at every distance.
+#ifdef GL_OES_standard_derivatives
+#extension GL_OES_standard_derivatives : enable
+#endif
+#endif
+
 #include "inc_standard"
 
 uniform sampler2D texUnit7;
@@ -60,9 +68,29 @@ uniform float tintMapWidth;
 uniform float tintMapHeight;
 uniform float useTexture1Alpha;
 uniform float useTexture9Alpha;
+#ifdef MOBILE
+// GLSL ES has no uniform initializers. Every material sets these
+// (tools/CheckMobileShaders.py checks the materials).
+uniform float useAuthoredDiffuse;
+#else
 uniform float useAuthoredDiffuse = 0.0;
+#endif
 
 // Per-layer scalar color: a palette V coordinate below one, or exact RGB plus one.
+#ifdef MOBILE
+// GLSL ES has no uniform initializers. Every material sets these
+// (tools/CheckMobileShaders.py checks the materials).
+uniform float rowSkin;
+uniform float rowHair;
+uniform float rowMetal1;
+uniform float rowMetal2;
+uniform float rowCloth1;
+uniform float rowCloth2;
+uniform float rowLeath1;
+uniform float rowLeath2;
+uniform float rowTat1;
+uniform float rowTat2;
+#else
 uniform float rowSkin   = 0.000244;
 uniform float rowHair   = 0.086182;
 uniform float rowMetal1 = 0.172119;
@@ -73,6 +101,7 @@ uniform float rowLeath1 = 0.429932;
 uniform float rowLeath2 = 0.429932;
 uniform float rowTat1   = 0.515869;
 uniform float rowTat2   = 0.515869;
+#endif
 
 vec4 ResolveTintColor(float g, float layer, vec3 authoredDiffuse)
 {
@@ -254,8 +283,15 @@ vec4 ResolveTintTexel(vec2 uv, vec3 authoredDiffuse)
 
 uniform sampler2D texUnit5;
 uniform sampler2D texUnit6;
+#ifdef MOBILE
+// GLSL ES has no uniform initializers. Every material sets these
+// (tools/CheckMobileShaders.py checks the materials).
+uniform float glowLayer;
+uniform float glowOverlay;
+#else
 uniform float glowLayer = 7.0;
 uniform float glowOverlay = 0.0;
+#endif
 
 void ApplyHavocShader(vec3 emission)
 {
@@ -325,7 +361,15 @@ void main ()
     // average the shades a far pixel covers, so cloth does not glitter.
     // A mipmapped shade up close would mix shades across a dye border.
     vec2 texels = vVertexTexCoords * tintMapSize;
+#ifdef MOBILE
+#ifdef GL_OES_standard_derivatives
     float far = clamp(max(length(dFdx(texels)), length(dFdy(texels))) - 1.0, 0.0, 1.0);
+#else
+    float far = 0.0;
+#endif
+#else
+    float far = clamp(max(length(dFdx(texels)), length(dFdy(texels))) - 1.0, 0.0, 1.0);
+#endif
     float g = mix(texture2D(texUnit7, wrappedUV, -10.0).r,
         texture2D(texUnit7, vVertexTexCoords).r, far);
     // The layer id is a category: fetch the one texel, never filtered.
