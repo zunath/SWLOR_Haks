@@ -143,6 +143,20 @@ uniform float useTexture1Alpha;
 uniform float useTexture9Alpha;
 
 // Per-layer scalar color: a palette V coordinate below one, or exact RGB plus one.
+#ifdef MOBILE
+// GLSL ES has no uniform initializers. Every material sets these
+// (tools/CheckMobileShaders.py checks the materials).
+uniform float rowSkin;
+uniform float rowHair;
+uniform float rowMetal1;
+uniform float rowMetal2;
+uniform float rowCloth1;
+uniform float rowCloth2;
+uniform float rowLeath1;
+uniform float rowLeath2;
+uniform float rowTat1;
+uniform float rowTat2;
+#else
 uniform float rowSkin   = 0.000244;
 uniform float rowHair   = 0.086182;
 uniform float rowMetal1 = 0.172119;
@@ -153,6 +167,7 @@ uniform float rowLeath1 = 0.429932;
 uniform float rowLeath2 = 0.429932;
 uniform float rowTat1   = 0.515869;
 uniform float rowTat2   = 0.515869;
+#endif
 
 vec4 ResolveTintColor(float g, float layer, out float resolvedRow)
 {
