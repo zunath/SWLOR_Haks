@@ -125,9 +125,10 @@ class CheckMobileShadersTests(unittest.TestCase):
             })
             failures, output = self.run_check(root, compiler)
         self.assertEqual([], failures)
-        self.assertEqual(len(mobile.configurations()), len(compiled))
+        # Both the dispatcher and the complete shader it includes are compiled.
+        self.assertEqual(2 * len(mobile.configurations()), len(compiled))
         self.assertIn("ok    sw_shader/fsdispatch.shd (frag)", output)
-        self.assertIn("skip  sw_shader/fspart.shd: included by another shader", output)
+        self.assertIn("ok    sw_shader/fspart.shd (frag)", output)
         self.assertIn("skip  sw_shader/pmh0_head1.shd: no main()", output)
 
     def test_checking_one_include_compiles_every_shader_that_uses_it(self):
@@ -153,8 +154,30 @@ class CheckMobileShadersTests(unittest.TestCase):
                     mobile.check(root, {}, only=["inc_gone"], out=io.StringIO())
         self.assertEqual([], failures)
         self.assertIn("ok    sw_shader/fsouter.shd (frag)", out.getvalue())
+        self.assertIn("ok    sw_shader/fsmiddle.shd (frag)", out.getvalue())
+        self.assertIn("skip  sw_shader/inc_part.shd: no main()", out.getvalue())
         self.assertNotIn("fsother", out.getvalue())
-        self.assertEqual(len(mobile.configurations()), len(compiled))
+        self.assertEqual(2 * len(mobile.configurations()), len(compiled))
+
+    def test_shaders_included_only_for_older_client_builds_are_skipped_with_the_condition(self):
+        compiled = []
+
+        def compiler(glslang, kind, source, work, limits=None):
+            compiled.append(source)
+            return True, ""
+
+        dispatch = ("#if BUILD_VERSION <= 8193 && BUILD_REVISION <= 34\n#include \"fsold\"\n#else\n"
+                    "#include \"fsnew\"\n#endif\n")
+        with tempfile.TemporaryDirectory() as directory:
+            root = fixture(Path(directory), {"fsdispatch": dispatch, "fsold": fragment(), "fsnew": fragment()})
+            failures, output = self.run_check(root, compiler)
+        self.assertEqual([], failures)
+        self.assertIn("ok    sw_shader/fsnew.shd (frag)", output)
+        self.assertIn("skip  sw_shader/fsold.shd: only included under #if BUILD_VERSION <= 8193 && "
+                      "BUILD_REVISION <= 34; the checked client is 8193.37", output)
+        self.assertEqual(2 * len(mobile.configurations()), len(compiled))
+        self.assertEqual({}, mobile.unreachable_includes("#ifdef MOBILE\n#include \"a\"\n#endif\n"))
+        self.assertEqual({}, mobile.unreachable_includes("#if BUILD_REVISION >= 35\n#include \"a\"\n#endif\n"))
 
     def test_every_failing_configuration_is_reported(self):
         def compiler(glslang, kind, source, work, limits=None):
@@ -206,6 +229,15 @@ class CheckMobileShadersTests(unittest.TestCase):
             out = io.StringIO()
             problems = mobile.check_materials(root, mobile.shipped_shaders(root), out=out)
         self.assertEqual(["sw_item/unset.mtr (fs_tint): rowSkin"], problems)
+
+    def test_materials_must_set_defaults_declared_in_included_shaders(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = fixture(Path(directory), {
+                "fs_parent": '#include "inc_rows"\n' + fragment(),
+                "inc_rows": "#ifndef MOBILE\nuniform float rowSkin = 0.000244;\n#else\nuniform float rowSkin;\n#endif",
+            }, materials={"parent": "customshaderFS fs_parent\n"})
+            problems = mobile.check_materials(root, mobile.shipped_shaders(root), out=io.StringIO())
+        self.assertEqual(["sw_item/parent.mtr (fs_parent): rowSkin"], problems)
 
     @unittest.skipUnless(GLSLANG, "glslang is not installed")
     def test_glslang_rejects_what_mobile_rejects_and_accepts_mobile_guards(self):

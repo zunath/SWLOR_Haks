@@ -28,10 +28,14 @@ The check builds each shader the way the engine does:
 The real mobile prelude is not readable from a desktop install; PRELUDE_NOTES
 lists where this one may differ, and every run prints it.
 
-A .shd file without main(), or one another shipped shader includes, is checked
-through the shaders that use it. The check also requires every material whose
-shader gives a uniform a nonzero desktop-only default to set that parameter,
-because mobile cannot declare the default.
+Every shipped .shd with main() is compiled, also when another shader includes
+it, unless every shader that includes it does so only under a BUILD_VERSION /
+BUILD_REVISION condition the checked client build does not meet (fsflowmap
+selects fsflowmap_34 only for 8193.34 and older); that skip names the condition.
+A .shd without main() is checked through the shaders that use it. The check
+also requires every material whose shader gives a uniform a nonzero
+desktop-only default, in its own text or a shipped include, to set that
+parameter, because mobile cannot declare the default.
 
 Run from SWLOR_Haks:  python tools/CheckMobileShaders.py
 The install's data folder comes from --game-data, the NWN_GAME_DATA environment
@@ -199,6 +203,58 @@ def included_names(shaders: dict[str, Path]) -> set[str]:
     return {name.lower() for path in shaders.values() for name in INCLUDE.findall(strip_comments(read(path)))}
 
 
+BUILD_CONDITION = re.compile(r"^[\sBUILD_VERSIONREVISION0-9<>=!&|()]+$")
+
+
+def build_condition(expression: str) -> bool | None:
+    """Value of an #if made only of BUILD_VERSION/BUILD_REVISION comparisons, else None."""
+    expression = expression.strip()
+    if "BUILD_" not in expression or not BUILD_CONDITION.match(expression):
+        return None
+    code = (expression.replace("&&", " and ").replace("||", " or ")
+            .replace("BUILD_VERSION", str(BUILD_VERSION)).replace("BUILD_REVISION", str(BUILD_REVISION)))
+    try:
+        return bool(eval(code, {"__builtins__": {}}))
+    except Exception:
+        return None
+
+
+def unreachable_includes(text: str) -> dict[str, str]:
+    """Includes in text that sit only in #if/#else branches the checked build skips, with the condition."""
+    stack: list[tuple[bool | None, str, bool]] = []  # (condition value, condition text, in #else)
+    reached: dict[str, bool] = {}
+    reasons: dict[str, str] = {}
+    for line in strip_comments(text).split("\n"):
+        stripped = line.strip()
+        directive = re.match(r"#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)", stripped)
+        if directive:
+            kind, rest = directive.groups()
+            if kind == "if":
+                stack.append((build_condition(rest), rest.strip(), False))
+            elif kind in ("ifdef", "ifndef"):
+                stack.append((None, rest.strip(), False))
+            elif kind == "elif" and stack:
+                # Chains are not evaluated: everything after an #elif counts as reachable.
+                stack[-1] = (None, rest.strip(), False)
+            elif kind == "else" and stack:
+                value, condition, _ = stack[-1]
+                stack[-1] = (value, condition, True)
+            elif kind == "endif" and stack:
+                stack.pop()
+            continue
+        include = INCLUDE.match(line)
+        if not include:
+            continue
+        name = include.group(1).lower()
+        live = True
+        for value, condition, in_else in stack:
+            if value is not None and value == in_else:
+                live = False
+                reasons[name] = ("#else of " if in_else else "") + condition
+        reached[name] = reached.get(name, False) or live
+    return {name: reasons[name] for name, live in reached.items() if not live}
+
+
 def with_dependents(shaders: dict[str, Path], names: set[str]) -> set[str]:
     """The named shaders plus every shipped shader that includes one of them, directly or not."""
     includes = {name: {item.lower() for item in INCLUDE.findall(strip_comments(read(path)))}
@@ -286,8 +342,8 @@ def compile_source(glslang: str, kind: str, source: str, work: Path,
 
 
 def material_defaults(shaders: dict[str, Path]) -> dict[str, dict[str, str]]:
-    """Per shader, the uniforms with a nonzero desktop-only default."""
-    result: dict[str, dict[str, str]] = {}
+    """Per shader, the uniforms with a nonzero desktop-only default, shipped includes included."""
+    own: dict[str, dict[str, str]] = {}
     for name, path in shaders.items():
         for _, uniform, value in UNIFORM_DEFAULT.findall(strip_comments(read(path))):
             try:
@@ -295,7 +351,13 @@ def material_defaults(shaders: dict[str, Path]) -> dict[str, dict[str, str]]:
             except ValueError:
                 zero = False
             if not zero:
-                result.setdefault(name, {})[uniform] = value.strip()
+                own.setdefault(name, {})[uniform] = value.strip()
+    result: dict[str, dict[str, str]] = {}
+    for name in shaders:
+        # Every shader that includes one with defaults, directly or not, inherits them.
+        for source in own:
+            if name in with_dependents(shaders, {source}):
+                result.setdefault(name, {}).update(own[source])
     return result
 
 
@@ -328,7 +390,17 @@ def check(root: Path = ROOT, engine: dict[str, str] | None = None, glslang: str 
         engine = load_engine_includes(DEFAULT_GAME_DATA)
     compiler = find_glslang(glslang)
     shaders = shipped_shaders(root)
-    included = included_names(shaders)
+    unreachable: dict[str, str] = {}
+    included_by: dict[str, int] = {}
+    for path in shaders.values():
+        text = read(path)
+        for name in {item.lower() for item in INCLUDE.findall(strip_comments(text))}:
+            included_by[name] = included_by.get(name, 0) + 1
+        for name, condition in unreachable_includes(text).items():
+            unreachable.setdefault(name, []).append(condition)
+    # Skipped only when no includer reaches it under the checked build.
+    unreachable = {name: conditions[0] for name, conditions in unreachable.items()
+                   if len(conditions) == included_by.get(name)}
     wanted = None
     if only:
         # An include is checked through the shaders that use it.
@@ -349,13 +421,14 @@ def check(root: Path = ROOT, engine: dict[str, str] | None = None, glslang: str 
             if wanted is not None and name not in wanted:
                 continue
             label = path.relative_to(root).as_posix()
-            if name in included:
-                print(f"skip  {label}: included by another shader", file=out)
+            if name in unreachable:
+                print(f"skip  {label}: only included under #if {unreachable[name]}; the checked client is "
+                      f"{BUILD_VERSION}.{BUILD_REVISION}", file=out)
                 continue
             body = expand(read(path), shaders, engine)
             kind = stage(name, body)
             if kind is None:
-                print(f"skip  {label}: no main(), not a compiled shader", file=out)
+                print(f"skip  {label}: no main(), checked through the shaders that include it", file=out)
                 continue
             variants = [("", body)]
             if DERIVATIVES in strip_comments(body):
