@@ -114,6 +114,32 @@ class CheckMobileShadersTests(unittest.TestCase):
         self.assertIn("skip  sw_shader/fspart.shd: included by another shader", output)
         self.assertIn("skip  sw_shader/pmh0_head1.shd: no main()", output)
 
+    def test_checking_one_include_compiles_every_shader_that_uses_it(self):
+        compiled = []
+
+        def compiler(glslang, kind, source, work, limits=None):
+            compiled.append(source)
+            return True, ""
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = fixture(Path(directory), {
+                "fsouter": '#include "fsmiddle"\n',
+                "fsmiddle": '#include "inc_part"\n' + fragment(),
+                "inc_part": "float Part() { return 1.0; }",
+                "fsother": fragment(),
+            })
+            out = io.StringIO()
+            with patch.object(mobile, "find_glslang", lambda explicit: "glslang"), \
+                    patch.object(mobile, "compile_source", compiler), \
+                    patch.object(mobile, "limits_config", lambda glslang, work: None):
+                failures = mobile.check(root, {}, only=["inc_part.shd"], out=out)
+                with self.assertRaisesRegex(SystemExit, "inc_gone"):
+                    mobile.check(root, {}, only=["inc_gone"], out=io.StringIO())
+        self.assertEqual([], failures)
+        self.assertIn("ok    sw_shader/fsouter.shd (frag)", out.getvalue())
+        self.assertNotIn("fsother", out.getvalue())
+        self.assertEqual(len(mobile.configurations()), len(compiled))
+
     def test_every_failing_configuration_is_reported(self):
         def compiler(glslang, kind, source, work, limits=None):
             broken = "#define SHADER_QUALITY_MODE 2" in source

@@ -199,6 +199,18 @@ def included_names(shaders: dict[str, Path]) -> set[str]:
     return {name.lower() for path in shaders.values() for name in INCLUDE.findall(strip_comments(read(path)))}
 
 
+def with_dependents(shaders: dict[str, Path], names: set[str]) -> set[str]:
+    """The named shaders plus every shipped shader that includes one of them, directly or not."""
+    includes = {name: {item.lower() for item in INCLUDE.findall(strip_comments(read(path)))}
+                for name, path in shaders.items()}
+    result = set(names)
+    while True:
+        added = {name for name, used in includes.items() if name not in result and used & result}
+        if not added:
+            return result
+        result |= added
+
+
 def header(kind: str, config: dict[str, int]) -> str:
     # Fragment shaders need a default float precision in ES 1.00. The engine
     # includes then write qualifiers in orders only valid once they are erased
@@ -317,7 +329,14 @@ def check(root: Path = ROOT, engine: dict[str, str] | None = None, glslang: str 
     compiler = find_glslang(glslang)
     shaders = shipped_shaders(root)
     included = included_names(shaders)
-    wanted = {item.lower() for item in only} if only else None
+    wanted = None
+    if only:
+        # An include is checked through the shaders that use it.
+        wanted = {item.lower().removesuffix(".shd") for item in only}
+        unknown = sorted(wanted - set(shaders))
+        if unknown:
+            raise SystemExit(f"No shipped shader named {', '.join(unknown)}")
+        wanted = with_dependents(shaders, wanted)
     failures: list[Failure] = []
     configs = configurations()
     for line in PRELUDE_NOTES:
