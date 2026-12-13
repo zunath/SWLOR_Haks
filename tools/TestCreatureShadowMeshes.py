@@ -117,7 +117,7 @@ class CreatureShadowMeshTests(unittest.TestCase):
         for path, data in models:
             for name, quaternion in orientation_keys(data):
                 length = math.sqrt(sum(value * value for value in quaternion))
-                if abs(length - 1.0) > 1e-3:
+                if not math.isfinite(length) or abs(length - 1.0) > 1e-3:
                     bad.append(f'{path.parent.name}/{path.name} {name} |q|={length:.4f}')
                     break
         self.assertEqual([], bad)
