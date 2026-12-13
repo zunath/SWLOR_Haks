@@ -1,0 +1,26 @@
+renderhint NormalAndSpecMapped
+texture1 ez_p_n
+texture2 null
+texture3 null
+texture4 null
+texture5 ez_p_i
+customshaderVS vslit_sm_nm
+customshaderFS fs_plt_tinter_nm
+texture0 plt_white
+texture7 tm_a9f9cb66a5803
+texture10 plt_palette
+parameter float tintMapWidth 1024.0
+parameter float tintMapHeight 512.0
+parameter float rowSkin -1.0
+parameter float rowHair -1.0
+parameter float rowMetal1 -1.0
+parameter float rowMetal2 -1.0
+parameter float rowCloth1 -1.0
+parameter float rowCloth2 -1.0
+parameter float rowLeath1 -1.0
+parameter float rowLeath2 -1.0
+parameter float rowTat1 -1.0
+parameter float rowTat2 -1.0
+parameter float useNativePalette 1.0
+texture8 progfx_coat
+parameter float progFxCoat 0.0
