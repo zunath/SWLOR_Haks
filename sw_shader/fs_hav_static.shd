@@ -60,9 +60,29 @@ uniform float tintMapWidth;
 uniform float tintMapHeight;
 uniform float useTexture1Alpha;
 uniform float useTexture9Alpha;
+#ifdef MOBILE
+// GLSL ES has no uniform initializers. Every material sets these
+// (tools/CheckMobileShaders.py checks the materials).
+uniform float useAuthoredDiffuse;
+#else
 uniform float useAuthoredDiffuse = 0.0;
+#endif
 
 // Per-layer scalar color: a palette V coordinate below one, or exact RGB plus one.
+#ifdef MOBILE
+// GLSL ES has no uniform initializers. Every material sets these
+// (tools/CheckMobileShaders.py checks the materials).
+uniform float rowSkin;
+uniform float rowHair;
+uniform float rowMetal1;
+uniform float rowMetal2;
+uniform float rowCloth1;
+uniform float rowCloth2;
+uniform float rowLeath1;
+uniform float rowLeath2;
+uniform float rowTat1;
+uniform float rowTat2;
+#else
 uniform float rowSkin   = 0.000244;
 uniform float rowHair   = 0.086182;
 uniform float rowMetal1 = 0.172119;
@@ -73,6 +93,7 @@ uniform float rowLeath1 = 0.429932;
 uniform float rowLeath2 = 0.429932;
 uniform float rowTat1   = 0.515869;
 uniform float rowTat2   = 0.515869;
+#endif
 
 vec4 ResolveTintColor(float g, float layer, vec3 authoredDiffuse)
 {
@@ -254,8 +275,15 @@ vec4 ResolveTintTexel(vec2 uv, vec3 authoredDiffuse)
 
 uniform sampler2D texUnit5;
 uniform sampler2D texUnit6;
+#ifdef MOBILE
+// GLSL ES has no uniform initializers. Every material sets these
+// (tools/CheckMobileShaders.py checks the materials).
+uniform float glowLayer;
+uniform float glowOverlay;
+#else
 uniform float glowLayer = 7.0;
 uniform float glowOverlay = 0.0;
+#endif
 
 void ApplyHavocShader(vec3 emission)
 {

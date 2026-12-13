@@ -23,9 +23,16 @@ const float FILL_CLOCK_PERIOD_MS = 131072.0;
 const float FILL_DURATION_UNIT_MS = 250.0;
 #endif
 
+// Mobile builds this pass from inc_postpr alone, like the stock fsfbpostpr.
+// inc_target ahead of inc_postpr tests POSITION_WORLD before inc_common defines
+// it, which GLSL ES rejects, and the telegraph code that needs these is desktop only.
+#ifndef MOBILE
 #include "inc_target"
+#endif
 #include "inc_postpr"
+#ifndef MOBILE
 #include "inc_scriptable"
+#endif
 
 #ifndef MOBILE
 vec3 GetTelegraphColor(int colorType)
