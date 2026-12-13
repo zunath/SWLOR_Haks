@@ -51,6 +51,15 @@ class EmoteBodyFitTests(unittest.TestCase):
                 with self.subTest(body=body):
                     self.assertEqual("a_vio_" + body, emote.splice_name(body))
 
+    def test_the_robe_manifest_records_every_emote_and_splice_bank(self):
+        import GenerateRobeRgbModels as generator
+        files = json.loads((ROOT / "tools" / "RobeRgbModels.json").read_bytes())["files"]
+        for body in emote.BODIES:
+            for name in (emote.splice_name(body), emote.bank_name(body)):
+                with self.subTest(bank=name):
+                    relative = f"{emote.BANK_DIRECTORY}/{name}.mdl"
+                    self.assertEqual(generator.file_digest(ROOT / relative), files.get(relative))
+
     def test_every_playable_non_reference_body_is_fitted(self):
         # Human, Elf, Dwarf, Half-Orc and Droid rigs carry the playable species; the male human is the reference.
         expected = {f"p{gender}{race}0" for gender in "mf" for race in "hedoz"} - {emote.REFERENCE}

@@ -778,9 +778,11 @@ def update_robe_banks(library: Library, bodies, apply: bool) -> None:
             if head in manifest.get("model_builds", {}):
                 manifest["model_builds"][head]["binarySha256"] = record["source_sha256"]
         # The robe catalog records the body banks a wearer inherits and the tools it trusts.
+        # Every fitted body's pair is recorded, also a body with no robe bank set (the male Droid), so the
+        # manifest check notices a splice bank that no longer inherits its emote bank.
         tracked = [f"{BANK_DIRECTORY}/{name}.mdl" for body in bodies for name in (splice_name(body), bank_name(body))]
         for relative in tracked + ["tools/ExtendRobeAnimations.py"]:
-            if relative in manifest["files"] or relative.startswith(f"{BANK_DIRECTORY}/{BANK_PREFIX}"):
+            if relative in manifest["files"] or relative in tracked:
                 manifest["files"][relative] = generator.file_digest(ROOT / relative)
                 if relative in manifest.get("validation_tool_files", {}):
                     manifest["validation_tool_files"][relative] = manifest["files"][relative]
