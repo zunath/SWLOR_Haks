@@ -193,6 +193,16 @@ class CombatStepTests(unittest.TestCase):
         result = ground.step_result("ccwalkl", ground.measure_frames(self.rest, [self.rest, shuffle, self.rest]), self.rest, [self.rest, shuffle, self.rest])
         self.assertEqual(ground.faults("box", {"ccwalkl": result}, {}), [])
 
+    def test_a_creature_without_feet_has_no_hover_in_a_combat_step(self):
+        hop = creature(feet_shift=(0.0, 0.0, 0.2), body_shift=(0.0, 0.0, 0.2))
+        result = ground.step_result("ccwalkl", ground.measure_frames(self.rest, [self.rest, hop, self.rest], dragging=ground.EVERY_BONE), feet=False)
+        self.assertEqual(ground.faults("slug", {"ccwalkl": result}, {}), [])
+        dip = creature(feet_shift=(0.0, 0.0, -0.2), body_shift=(0.0, 0.0, -0.2))
+        result = ground.step_result("ccwalkl", ground.measure_frames(self.rest, [self.rest, dip, self.rest], dragging=ground.EVERY_BONE), feet=False)
+        faults = ground.faults("slug", {"ccwalkl": result}, {})
+        self.assertEqual(len(faults), 1)
+        self.assertIn("sinks", faults[0])
+
     def test_a_standing_clip_has_no_snap(self):
         result = ground.step_result("cpause1", ground.measure_frames(self.rest, [self.rest, self.rest]), self.rest, [self.rest])
         self.assertNotIn("snap", result)
@@ -320,6 +330,32 @@ class ClipSetTests(unittest.TestCase):
         humanoid = ground.humanoid_models()
         for name, entry in manifest["models"].items():
             self.assertEqual(entry.get("clip_set", "creature"), ground.clips_for(name, humanoid)[0], name)
+
+
+class ChangedModelRuleTests(unittest.TestCase):
+    def test_the_requested_base_is_used_when_it_exists(self):
+        self.assertEqual(ground.base_ref("release", lambda ref: ref == "release"), "release")
+
+    def test_a_missing_requested_base_is_not_replaced_by_another(self):
+        self.assertIsNone(ground.base_ref("release", lambda ref: ref == "origin/master"))
+
+    def test_the_first_usual_base_is_the_default(self):
+        self.assertEqual(ground.base_ref(None, lambda ref: True), "origin/master")
+        self.assertEqual(ground.base_ref(None, lambda ref: ref in ("main", "origin/HEAD")), "main")
+
+    def test_the_rule_fails_when_no_base_is_found(self):
+        self.assertIsNone(ground.base_ref(None, lambda ref: False))
+        problems = ground.unlisted(None, None, set())
+        self.assertEqual(len(problems), 1)
+        self.assertIn("cannot run", problems[0])
+        self.assertIn("release", ground.unlisted(None, "release", set())[0])
+
+    def test_a_changed_creature_model_must_be_listed(self):
+        name = sorted(json.loads(ground.MANIFEST.read_text(encoding="utf-8"))["models"])[0]
+        problems = ground.unlisted("base", None, set(), lambda base: {name})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("not listed", problems[0])
+        self.assertEqual(ground.unlisted("base", None, {name}, lambda base: {name}), [])
 
 
 class CompiledModelTests(unittest.TestCase):

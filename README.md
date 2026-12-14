@@ -104,7 +104,9 @@ cannot compile. After a client update, update `BUILD_VERSION` and
 A creature whose feet bob, slide or leave the ground while it stands or strikes
 reads as floating in the client. Every animated creature model that is new or
 changed against `origin/master` must be listed in
-`tools/CreatureGroundContact.json`, and its compiled model must pass:
+`tools/CreatureGroundContact.json`, and its compiled model must pass. The check
+fails when it finds no base branch to compare against (`--base <ref>` names
+one; `--no-changed` skips that rule on purpose):
 
 ```powershell
 python -B tools/CheckCreatureGroundContact.py

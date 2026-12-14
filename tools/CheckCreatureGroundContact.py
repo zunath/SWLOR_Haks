@@ -34,7 +34,9 @@ but a hop or a dip below the ground fails. A step also fails when its poses are 
 than 20% of the creature's height, or of half its length if that is more), so a shuffle cannot be a gallop stride.
 
 Every creature model that is new or changed against the base branch must be listed in
-CreatureGroundContact.json, so a replaced creature cannot ship unmeasured. A clip that cannot meet a limit is
+CreatureGroundContact.json, so a replaced creature cannot ship unmeasured. The base branch is origin/master, or the
+first of master, origin/main, main and origin/HEAD that this checkout has; with none of them the check fails, because
+the rule could not run (--base names another branch, --no-changed skips the rule on purpose). A clip that cannot meet a limit is
 listed under the model's "allow" with the measured value it may reach and the reason. A part that rests on the
 ground without being a foot, such as a tail that sweeps it, is named by its bones under the model's "dragging".
 A creature with no feet at all (a snake, a slug) gives the reason under "no_feet"; only its sink is measured.
@@ -377,7 +379,7 @@ def measure(model: Model, clips=STANDING + ATTACK, dragging: frozenset[str] = fr
         count = max(2, int(round(length * FRAMES_PER_SECOND)) + 1)
         frames = [model.pose(clip, length * index / (count - 1)) for index in range(count)]
         ready = model.pose(READY, 0.0) if clip in STEPS and READY in model.clips else None
-        out[clip] = step_result(clip, {**measure_frames(rest, frames, model.owners, dragging), **pops(frames)}, ready, frames)
+        out[clip] = step_result(clip, {**measure_frames(rest, frames, model.owners, dragging), **pops(frames)}, ready, frames, dragging != EVERY_BONE)
         stance = [pose for loop in ready_loops(clip) if loop in model.clips for pose in loop_poses(model, loop)]
         if stance:
             out[clip]["cut"] = cut(frames, stance)
@@ -404,14 +406,18 @@ def cut(frames: list[np.ndarray], stance: list[np.ndarray]) -> float:
     return max(min(spread(edge - pose) for pose in stance) for edge in (frames[0], frames[-1]))
 
 
-def step_result(clip: str, result: dict[str, float], ready: np.ndarray | None = None, frames: list[np.ndarray] | None = None) -> dict[str, float]:
+def step_result(clip: str, result: dict[str, float], ready: np.ndarray | None = None, frames: list[np.ndarray] | None = None,
+                feet: bool = True) -> dict[str, float]:
     """A combat step puts down other feet than the ones the rest pose stands on, so its hover is the gap under the whole body.
+
+    A creature without feet (a snake, a slug) has no hover in any clip, its steps included: only its sink is measured.
 
     A step is a shuffle next to the ready stance, never a stride of its own, so a step also has a snap:
     how far its poses are from the ready stance the creature stood in (root mean square over the skin).
     """
     if clip in STEPS:
-        result["hover"] = result["airborne"]
+        if feet:
+            result["hover"] = result["airborne"]
         if ready is not None and frames:
             result["snap"] = max(float(np.sqrt(((frame - ready) ** 2).sum(1).mean())) for frame in frames)
     return result
@@ -483,12 +489,21 @@ def faults(name: str, results: dict[str, dict[str, float]], allow: dict[str, dic
     return out
 
 
+BASES = ("origin/master", "master", "origin/main", "main", "origin/HEAD")
+
+
+def resolves(ref: str) -> bool:
+    return not subprocess.run(["git", "-C", str(HAKS), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], capture_output=True).returncode
+
+
+def base_ref(requested: str | None, exists=resolves) -> str | None:
+    """The branch the changed-model rule compares against: the one asked for, or the first usual base this checkout has."""
+    return next((ref for ref in ([requested] if requested else BASES) if exists(ref)), None)
+
+
 def changed_models(base: str) -> set[str]:
     """Creature models added or changed against the base branch, committed or not."""
     names: set[str] = set()
-    if subprocess.run(["git", "-C", str(HAKS), "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"], capture_output=True).returncode:
-        print(f"{base} is not available here; the changed-model rule is skipped")
-        return names
     for arguments in (["diff", "--name-only", "--diff-filter=AM", f"{base}...HEAD", "--", "sw_cr_creature"],
                       ["status", "--porcelain", "--", "sw_cr_creature"]):
         result = subprocess.run(["git", "-C", str(HAKS), *arguments], capture_output=True, text=True)
@@ -501,6 +516,19 @@ def changed_models(base: str) -> set[str]:
     return names
 
 
+def unlisted(base: str | None, requested: str | None, listed: set[str], changed=changed_models) -> list[str]:
+    """The changed-model rule: every new or changed creature model is listed. Without a base branch the rule cannot run, and that fails."""
+    if base is None:
+        return [f"no base branch to compare against ({requested or ', '.join(BASES)} not found), so the changed-model rule cannot run: "
+                f"pass --base <ref>, or --no-changed to skip the rule on purpose"]
+    out = []
+    for name in sorted(changed(base) - listed):
+        path = CREATURES / f"{name}.mdl"
+        if path.exists() and animated(path):
+            out.append(f"{name}: new or changed creature model is not listed in {MANIFEST.name}")
+    return out
+
+
 def animated(path: Path) -> bool:
     data = path.read_bytes()
     return data[:4] == b"\0\0\0\0" and any(clip in Model(data).clips for clip in ("cpause1", "creadyr", "ccloseh"))
@@ -511,7 +539,7 @@ def main() -> int:
     parser.add_argument("--model", action="append", default=[], help="measure this model and print every clip")
     parser.add_argument("--all", action="store_true", help="measure every listed model again and print every clip")
     parser.add_argument("--record", action="store_true", help="store the hash of every listed model that measures clean")
-    parser.add_argument("--base", default="origin/master", help="branch the changed-model rule compares against")
+    parser.add_argument("--base", help="branch the changed-model rule compares against (default: origin/master, or the first usual base found)")
     parser.add_argument("--no-changed", action="store_true", help="skip the changed-model rule")
     args = parser.parse_args()
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -560,10 +588,7 @@ def main() -> int:
     if recorded:
         MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
     if not args.model and not args.no_changed:
-        for name in sorted(changed_models(args.base) - set(listed)):
-            path = CREATURES / f"{name}.mdl"
-            if path.exists() and animated(path):
-                problems.append(f"{name}: new or changed creature model is not listed in {MANIFEST.name}")
+        problems += unlisted(base_ref(args.base), args.base, set(listed))
     for problem in problems:
         print(problem)
     print(f"{len(names)} creature models listed, {measured} measured, {recorded} recorded, {len(problems)} problems")
