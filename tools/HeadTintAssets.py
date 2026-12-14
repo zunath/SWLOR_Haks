@@ -25,6 +25,31 @@ NATIVE_HEAD_RESETS = ('progFxCoat', 'smoothTintEdges', 'useNativePalette', 'useT
                       'useTexture9Alpha', 'restoreLeather2Shadows')
 
 
+# Match shared tint shaders: biased engine environment reads must use isotropic LOD.
+# Restore texture2D afterwards so the authored head mask keeps its own filtering.
+ISOTROPIC_REFLECTION_BEGIN = '''#if __VERSION__ >= 130
+vec4 IsotropicTexture2D(sampler2D textureUnit, vec2 coords)
+{
+    return texture(textureUnit, coords);
+}
+
+vec4 IsotropicTexture2D(sampler2D textureUnit, vec2 coords, float lodBias)
+{
+    vec2 texels = coords * vec2(textureSize(textureUnit, 0));
+    float rho = max(length(dFdx(texels)), length(dFdy(texels)));
+    return textureLod(textureUnit, coords, log2(max(rho, 1e-8)) + lodBias);
+}
+#undef texture2D
+#define texture2D IsotropicTexture2D
+#endif
+'''
+ISOTROPIC_REFLECTION_END = '''#if __VERSION__ >= 130
+#undef texture2D
+#define texture2D texture
+#endif
+'''
+
+
 def shader_source(profile: str) -> str:
     normal, specular, roughness, emission, environment = PROFILES[profile]
     return f'''// Shared head lighting profile; material parameters select authored effects.
@@ -43,8 +68,8 @@ def shader_source(profile: str) -> str:
 #extension GL_OES_standard_derivatives : enable
 #endif
 #endif
-#include "inc_standard"
-#include "inc_hd_tint"
+{ISOTROPIC_REFLECTION_BEGIN if environment else ''}#include "inc_standard"
+{ISOTROPIC_REFLECTION_END if environment else ''}#include "inc_hd_tint"
 void main() {{ RenderHeadTint(); }}
 '''
 

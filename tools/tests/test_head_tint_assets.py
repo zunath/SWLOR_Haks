@@ -7,6 +7,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import HeadTintAssets as heads
 
 
+class HeadReflectionProfileTests(unittest.TestCase):
+    def test_environment_profiles_keep_engine_isotropic_reflections(self):
+        stock = (heads.ROOT / 'sw_shader/fs_plt_tinter_nm.shd').read_text()
+        self.assertIn(heads.ISOTROPIC_REFLECTION_BEGIN + '#include "inc_standard"\n'
+                      + heads.ISOTROPIC_REFLECTION_END, stock)
+        for name, (_, _, _, _, environment) in heads.PROFILES.items():
+            with self.subTest(profile=name):
+                source = heads.shader_source(name)
+                if environment:
+                    self.assertIn(heads.ISOTROPIC_REFLECTION_BEGIN + '#include "inc_standard"\n'
+                                  + heads.ISOTROPIC_REFLECTION_END + '#include "inc_hd_tint"', source)
+                else:
+                    self.assertNotIn('IsotropicTexture2D', source)
+
+
 class HeadTextureResrefTests(unittest.TestCase):
     def test_different_payloads_cannot_share_a_case_insensitive_resref(self):
         manifest = {'textures': {

@@ -14,6 +14,25 @@
 #extension GL_OES_standard_derivatives : enable
 #endif
 #endif
+#if __VERSION__ >= 130
+vec4 IsotropicTexture2D(sampler2D textureUnit, vec2 coords)
+{
+    return texture(textureUnit, coords);
+}
+
+vec4 IsotropicTexture2D(sampler2D textureUnit, vec2 coords, float lodBias)
+{
+    vec2 texels = coords * vec2(textureSize(textureUnit, 0));
+    float rho = max(length(dFdx(texels)), length(dFdy(texels)));
+    return textureLod(textureUnit, coords, log2(max(rho, 1e-8)) + lodBias);
+}
+#undef texture2D
+#define texture2D IsotropicTexture2D
+#endif
 #include "inc_standard"
+#if __VERSION__ >= 130
+#undef texture2D
+#define texture2D texture
+#endif
 #include "inc_hd_tint"
 void main() { RenderHeadTint(); }
