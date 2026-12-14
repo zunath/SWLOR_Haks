@@ -36,3 +36,15 @@ node trimesh PWK
   tverts 1
     0.0 0.0 0
 endnode
+node dummy gpr_pwk_use01
+  parent swc_gplot_ripe_pwk
+  position 0.000000 1.050000 0.0
+  orientation 1.0 0.0 0.0 0.0
+  wirecolor 0.345098 0.694118 0.101961
+endnode
+node dummy gpr_pwk_use02
+  parent swc_gplot_ripe_pwk
+  position 0.000000 -1.050000 0.0
+  orientation 1.0 0.0 0.0 0.0
+  wirecolor 0.345098 0.694118 0.101961
+endnode
