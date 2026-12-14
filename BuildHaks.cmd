@@ -12,6 +12,9 @@ if errorlevel 1 exit /b %errorlevel%
 rem Mobile clients compile shaders as GLSL ES 1.00; one failing shader greys their 3D view.
 python -B tools/CheckMobileShaders.py --require-install
 if errorlevel 1 exit /b %errorlevel%
+rem Creature feet stay on the ground in standing and attack clips; a floating creature is obvious in game.
+python -B tools/CheckCreatureGroundContact.py
+if errorlevel 1 exit /b %errorlevel%
 python -B tools/CheckNeckModels.py
 if errorlevel 1 exit /b %errorlevel%
 python -B tools/GenerateShoulderModels.py --check
