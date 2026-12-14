@@ -10,16 +10,17 @@ def wall(x0, y0, x1, y1):
     return [(x0, y0, 0), (x1, y1, 0), (x1, y1, 2), (x0, y0, 2)]
 
 
-def pen(size=20.0):
+def pen(size=20.0, panels_per_side=None):
     """A square pen built as one trimesh node, like the corral models."""
+    panels_per_side = panels_per_side or int(size / 2)
     half = size / 2
     quads = [wall(-half, -half, half, -half), wall(half, -half, half, half),
              wall(half, half, -half, half), wall(-half, half, -half, -half)]
     # Split each side into 2 m panels so the faces can be grouped.
     panels = []
     for (a, b, _, _) in quads:
-        for step in range(int(size / 2)):
-            t0, t1 = step / (size / 2), (step + 1) / (size / 2)
+        for step in range(panels_per_side):
+            t0, t1 = step / panels_per_side, (step + 1) / panels_per_side
             p0 = tuple(a[i] + (b[i] - a[i]) * t0 for i in range(3))
             p1 = tuple(a[i] + (b[i] - a[i]) * t1 for i in range(3))
             panels.append(wall(p0[0], p0[1], p1[0], p1[1]))
@@ -69,8 +70,23 @@ class PlaceablePickNodesTests(unittest.TestCase):
     def test_split_keeps_faces_uvs_normals_and_settings(self):
         source = pen()
         split = pick.split_model(source, 7.0)
-        self.assertEqual(pick.geometry(source), pick.geometry(split))
+        self.assertEqual([], pick.same_surface(source, split))
         self.assertEqual(pick.node_settings(source), pick.node_settings(split))
+
+    def test_long_wall_faces_are_halved_without_changing_the_surface(self):
+        source = pen(panels_per_side=1)
+        split = pick.split_model(source, 7.0)
+        boxes = node_boxes(split)
+        for x0, x1, y0, y1 in boxes.values():
+            self.assertLessEqual(max(x1 - x0, y1 - y0), 7.0)
+            self.assertFalse(x0 <= 0 <= x1 and y0 <= 0 <= y1, "a pick box still covers the pen's centre")
+        self.assertEqual([], pick.same_surface(source, split))
+
+    def test_surface_check_catches_a_moved_uv(self):
+        source = pen()
+        changed = re.sub(r"(tverts \d+\n)    0 0 0", r"\g<1>    0.5 0 0", source, count=1)
+        self.assertNotEqual(source, changed)
+        self.assertTrue(pick.same_surface(source, changed))
 
     def test_split_is_stable(self):
         once = pick.split_model(pen(), 7.0)
