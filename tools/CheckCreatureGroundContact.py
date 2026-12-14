@@ -3,7 +3,8 @@
 
 A creature that bobs, slides or hovers while it stands or strikes reads as floating in the client. This check
 poses every listed creature model through its standing and attack clips and measures the parts that touch the
-ground in the rest pose (feet, hooves, a dragging tail):
+ground in the rest pose (feet, hooves, a dragging tail). The standing clips are the idle and ready loops, the
+taunt, cast, pick-up, parry, dodge, flinch and spasm clips:
 
   hover  the lowest of those parts is off the ground: every foot is in the air at once
   slide  a part moves sideways while it is on the ground
@@ -44,10 +45,10 @@ A creature with no feet at all (a snake, a slug) gives the reason under "no_feet
 A creature whose appearance.2da row has model type F plays the humanoid clips (pause1, 1hslashl, dodges and
 the rest) instead of the creature clips, so those are the ones measured for it.
 
-The manifest stores the SHA-256 of each model as it was last measured clean, and the number of the rules it
-was measured under (RULES below). A model whose file still has that
-hash is not measured again; a model whose file changed is measured, and after it passes its new hash must be
-stored with --record.
+The manifest stores the SHA-256 of each model as it was last measured clean (the model file, followed by the
+entry's "allow", "dragging" and "no_feet" settings when it has any), and the number of the rules it was measured
+under (RULES below). A model that still has that hash is not measured again; a model whose file or settings
+changed is measured, and after it passes its new hash must be stored with --record.
 
   python tools/CheckCreatureGroundContact.py                 check the listed models and the changed-model rule
   python tools/CheckCreatureGroundContact.py --record        measure new and changed listed models, store the hashes of the clean ones
@@ -73,7 +74,7 @@ CREATURES = HAKS / "sw_cr_creature"
 MANIFEST = Path(__file__).with_name("CreatureGroundContact.json")
 
 STANDING = ("cpause1", "cpause2", "creadyr", "creadyl", "ctaunt", "cconjure1", "ccastout", "ccastoutlp", "cgetmid",
-            "cgetmidlp", "cparryl", "cparryr", "cdodgelr", "cdodges", "cdamagel", "cdamager", "cdamages")
+            "cgetmidlp", "cparryl", "cparryr", "cdodgelr", "cdodges", "cdamagel", "cdamager", "cdamages", "cspasm")
 ATTACK = ("ccloseh", "cclosel", "creach", "ca1slashl", "ca1slashr", "ca1stab")
 # The engine moves the creature during a combat step, so its feet may travel; a hop or a dip still shows.
 STEPS = ("ccwalkf", "ccwalkb", "ccwalkl", "ccwalkr")
@@ -83,7 +84,7 @@ IDLE = ("cpause1", "cpause2", "creadyr", "creadyl")
 # A creature whose appearance row has model type F plays the humanoid clips instead, by what it holds.
 HOLDS = ("nw", "1h", "2h", "2w", "pl")
 HUMANOID_STANDING = (("pause1", "pause2", "plpause1", "taunt", "conjure1", "conjure2", "castout", "castoutlp", "getmid", "getmidlp",
-                      "dodgelr", "dodges", "damagel", "damager", "damages", "damageb")
+                      "dodgelr", "dodges", "damagel", "damager", "damages", "damageb", "spasm")
                      + tuple(f"{hold}ready{side}" for hold in HOLDS for side in "rl")
                      + tuple(f"{hold}parry{side}" for hold in HOLDS[1:] for side in "lr"))
 HUMANOID_ATTACK = (tuple(f"{hold}{strike}" for hold in HOLDS for strike in ("closeh", "closel", "reach", "slashl", "slashr", "slasho", "stab"))
@@ -92,7 +93,7 @@ HUMANOID_IDLE = ("pause1", "pause2", "plpause1") + tuple(f"{hold}ready{side}" fo
 APPEARANCE = HAKS / "sw_2da" / "appearance.2da"
 FRAMES_PER_SECOND = 30
 # Raise this when the measured clips or the limits change: every listed model is then measured again.
-RULES = 7
+RULES = 8
 
 
 def limits(height: float, length: float) -> dict[str, float]:
@@ -348,6 +349,10 @@ def measure_frames(rest: np.ndarray, frames: list[np.ndarray], owners: list[str]
         patches = [patch for patch in patches if len(patch) >= 4]
     touch = max(0.02, 0.012 * height)
     lowest = np.array([frame[:, 2].min() - ground for frame in frames])
+    # A dragging part can stay on the ground while every foot is in the air, so the gap under the body is taken
+    # without it, from where the rest of the body stands at rest.
+    free = np.array([index for index in range(len(rest)) if owners[index] not in dragging], int) if owners and dragging and dragging != EVERY_BONE else np.zeros(0, int)
+    airborne = float(max(frame[free, 2].min() - rest[free, 2].min() for frame in frames)) if len(free) else float(lowest.max())
     hover = lift = slide = 0.0
     if patches:
         gaps = np.array([[frame[patch, 2].min() - ground for patch in patches] for frame in frames])
@@ -364,7 +369,7 @@ def measure_frames(rest: np.ndarray, frames: list[np.ndarray], owners: list[str]
                 continue
             travel = travel + np.median(after[patch][down, :2] - before[patch][down, :2], axis=0)
             slide = max(slide, float(np.linalg.norm(travel)))
-    return {"hover": hover, "lift": lift, "slide": slide, "sink": float(-lowest.min()), "airborne": float(lowest.max()),
+    return {"hover": hover, "lift": lift, "slide": slide, "sink": float(-lowest.min()), "airborne": airborne,
             "height": height, "length": length, "patches": len(patches)}
 
 
@@ -408,7 +413,8 @@ def cut(frames: list[np.ndarray], stance: list[np.ndarray]) -> float:
 
 def step_result(clip: str, result: dict[str, float], ready: np.ndarray | None = None, frames: list[np.ndarray] | None = None,
                 feet: bool = True) -> dict[str, float]:
-    """A combat step puts down other feet than the ones the rest pose stands on, so its hover is the gap under the whole body.
+    """A combat step puts down other feet than the ones the rest pose stands on, so its hover is the gap under the whole body
+    (less any part named as dragging: a belly that stays down does not make lifted feet stand).
 
     A creature without feet (a snake, a slug) has no hover in any clip, its steps included: only its sink is measured.
 
@@ -516,22 +522,34 @@ def changed_models(base: str) -> set[str]:
     return names
 
 
-def unlisted(base: str | None, requested: str | None, listed: set[str], changed=changed_models) -> list[str]:
-    """The changed-model rule: every new or changed creature model is listed. Without a base branch the rule cannot run, and that fails."""
+def unlisted(base: str | None, requested: str | None, listed: set[str], changed=changed_models, clips=None, humanoid: set[str] | None = None) -> list[str]:
+    """The changed-model rule: every new or changed creature model is listed. Without a base branch the rule cannot run, and that fails.
+
+    A creature model is one with any clip the check would measure for it: a creature clip, or a humanoid clip
+    when its appearance row has model type F.
+    """
     if base is None:
         return [f"no base branch to compare against ({requested or ', '.join(BASES)} not found), so the changed-model rule cannot run: "
                 f"pass --base <ref>, or --no-changed to skip the rule on purpose"]
-    out = []
-    for name in sorted(changed(base) - listed):
-        path = CREATURES / f"{name}.mdl"
-        if path.exists() and animated(path):
-            out.append(f"{name}: new or changed creature model is not listed in {MANIFEST.name}")
-    return out
+    names = sorted(changed(base) - listed)
+    if names and humanoid is None:
+        humanoid = humanoid_models()
+    return [f"{name}: new or changed creature model is not listed in {MANIFEST.name}"
+            for name in names if set((clips or model_clips)(name)) & set(clips_for(name, humanoid)[1])]
 
 
-def animated(path: Path) -> bool:
-    data = path.read_bytes()
-    return data[:4] == b"\0\0\0\0" and any(clip in Model(data).clips for clip in ("cpause1", "creadyr", "ccloseh"))
+def model_clips(name: str) -> tuple[str, ...]:
+    """The clips of a compiled model in sw_cr_creature; none for a missing or an ASCII file."""
+    path = CREATURES / f"{name}.mdl"
+    data = path.read_bytes() if path.exists() else b""
+    return tuple(Model(data).clips) if data[:4] == b"\0\0\0\0" and len(data) > 12 else ()
+
+
+def measured_digest(data: bytes, entry: dict) -> str:
+    """The hash a clean measurement is stored under: the model file, and with it the settings of its manifest entry
+    that change what is measured or allowed, so an edited allowance or dragging list is checked again."""
+    settings = {key: entry[key] for key in ("allow", "dragging", "no_feet") if key in entry}
+    return hashlib.sha256(data + (json.dumps(settings, sort_keys=True).encode("utf-8") if settings else b"")).hexdigest()
 
 
 def main() -> int:
@@ -556,7 +574,7 @@ def main() -> int:
             continue
         entry = listed.get(name, {})
         data = path.read_bytes()
-        digest = hashlib.sha256(data).hexdigest()
+        digest = measured_digest(data, entry)
         clip_set, clips = clips_for(name, humanoid)
         current = not stale and entry.get("sha256") == digest and entry.get("clip_set", "creature") == clip_set
         if not (args.model or args.all) and current:

@@ -113,10 +113,11 @@ python -B tools/CheckCreatureGroundContact.py
 python -B -m unittest discover -s tools -p TestCreatureGroundContact.py
 ```
 
-The check poses the model through its standing, reaction and attack clips (the
-humanoid ones when its `appearance.2da` row has model type F) and fails when
-every foot is off the ground at once, a planted foot slides, or the body sinks
-into the ground. `--model <name>` prints every clip of one model.
+The check poses the model through its standing, reaction (flinch, dodge, spasm)
+and attack clips (the humanoid ones when its `appearance.2da` row has model
+type F) and fails when every foot is off the ground at once, a planted foot
+slides, or the body sinks into the ground. `--model <name>` prints every clip
+of one model.
 
 Planted feet are not enough: a move that is over within a few frames reads as
 a glitch. Every measured clip also fails when a pose leaves the motion and is
@@ -137,7 +138,8 @@ a humanoid attack clip is compared with the ready loops of its own hold.
 
 The combat steps (`ccwalkf`, `ccwalkb`, `ccwalkl`, `ccwalkr`), which play when
 a creature shifts its position in a fight, are measured too. Feet may travel in
-a step, but it fails when the body leaves the ground or dips below it, or when
+a step, but it fails when the body (less any `dragging` part) leaves the ground
+or dips below it, or when
 its poses are far from the ready stance (`snap`): a shuffle must not be a
 gallop stride.
 
@@ -149,7 +151,9 @@ gallop stride.
   reason. An allowance that is no longer needed fails the check.
 
 Compile the model and fit its pick bounds first, then store the hash of each
-clean model with `--record`. `BuildHaks.cmd` runs the check, so a HAK build
+clean model with `--record`. The stored hash covers the model file and the
+entry's `allow`, `dragging` and `no_feet` settings, so changing any of them
+measures the model again. `BuildHaks.cmd` runs the check, so a HAK build
 stops on a floating creature.
 
 ## Model compiler

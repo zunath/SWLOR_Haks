@@ -4,6 +4,7 @@ The Greyspine, Rhydel, Quillstalker and Bol shipped with idle loops that bobbed 
 left the ground or slid across it. CheckCreatureGroundContact measures that from the compiled models; these tests
 cover its measurement and its model reader. Run the check itself for the listed creatures.
 """
+import hashlib
 import json
 import unittest
 
@@ -203,6 +204,22 @@ class CombatStepTests(unittest.TestCase):
         self.assertEqual(len(faults), 1)
         self.assertIn("sinks", faults[0])
 
+    def test_a_belly_on_the_ground_does_not_make_lifted_feet_stand(self):
+        # The Kinrath mother's abdomen and the tick's belly rest on the ground: they stayed down while the feet hopped.
+        belly = np.array([(x, y, 0.0) for x in (0.0, 0.05) for y in (0.0, 0.05)])
+        rest = np.vstack([self.rest, belly])
+        hop = np.vstack([creature(feet_shift=(0.0, 0.0, 0.2)), belly])
+        owners = ["foot"] * 16 + ["body"] * 5 + ["belly"] * 4
+        whole = ground.step_result("ccwalkl", ground.measure_frames(rest, [rest, hop, rest], owners))
+        self.assertEqual(ground.faults("tick", {"ccwalkl": whole}, {}), [])
+        feet = ground.step_result("ccwalkl", ground.measure_frames(rest, [rest, hop, rest], owners, frozenset({"belly"})))
+        faults = ground.faults("tick", {"ccwalkl": feet}, {})
+        self.assertEqual(len(faults), 1)
+        self.assertIn("off the ground", faults[0])
+        stepping = np.vstack([creature(), belly + np.array([0.1, 0.0, 0.0])])
+        steady = ground.step_result("ccwalkl", ground.measure_frames(rest, [rest, stepping, rest], owners, frozenset({"belly"})))
+        self.assertEqual(ground.faults("tick", {"ccwalkl": steady}, {}), [])
+
     def test_a_standing_clip_has_no_snap(self):
         result = ground.step_result("cpause1", ground.measure_frames(self.rest, [self.rest, self.rest]), self.rest, [self.rest])
         self.assertNotIn("snap", result)
@@ -325,6 +342,10 @@ class ClipSetTests(unittest.TestCase):
         self.assertNotIn("ccloseh", clips)
         self.assertEqual(ground.clips_for("c_monster_a", humanoid), ("creature", ground.STANDING + ground.ATTACK + ground.STEPS))
 
+    def test_the_spasm_reaction_is_a_standing_clip(self):
+        self.assertIn("cspasm", ground.clips_for("c_monster_a", set())[1])
+        self.assertIn("spasm", ground.clips_for("c_sahuagin", {"c_sahuagin"})[1])
+
     def test_the_listed_humanoid_creatures_have_those_clips(self):
         manifest = json.loads(ground.MANIFEST.read_text(encoding="utf-8"))
         humanoid = ground.humanoid_models()
@@ -356,6 +377,44 @@ class ChangedModelRuleTests(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("not listed", problems[0])
         self.assertEqual(ground.unlisted("base", None, {name}, lambda base: {name}), [])
+
+
+    def test_a_changed_model_with_any_measured_clip_is_a_creature(self):
+        # A dragon with only ca1stab and creach, and no idle or ready clip, used to slip past the rule.
+        changed = lambda base: {"beast"}
+        for clips in (("creach", "ca1stab"), ("cspasm",), ("ccwalkl",), ("cwalk", "cpause1")):
+            self.assertEqual(len(ground.unlisted("base", None, set(), changed, lambda name: clips, set())), 1, clips)
+        for clips in ((), ("cwalk", "crun", "cdead"), ("pause1", "1hslashl")):
+            self.assertEqual(ground.unlisted("base", None, set(), changed, lambda name: clips, set()), [], clips)
+
+    def test_a_changed_model_type_f_creature_is_known_by_its_humanoid_clips(self):
+        changed = lambda base: {"guard"}
+        problems = ground.unlisted("base", None, set(), changed, lambda name: ("pause1", "1hslashl", "walk"), {"guard"})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("not listed", problems[0])
+        self.assertEqual(ground.unlisted("base", None, set(), changed, lambda name: ("cpause1", "walk"), {"guard"}), [])
+        self.assertEqual(ground.unlisted("base", None, {"guard"}, changed, lambda name: ("pause1",), {"guard"}), [])
+
+    def test_a_missing_or_ascii_model_has_no_clips(self):
+        self.assertEqual(ground.model_clips("no_such_creature_model"), ())
+
+
+class StoredHashTests(unittest.TestCase):
+    def test_a_model_without_settings_is_stored_under_its_file_hash(self):
+        self.assertEqual(ground.measured_digest(b"model", {}), hashlib.sha256(b"model").hexdigest())
+        self.assertEqual(ground.measured_digest(b"model", {"sha256": "x", "clip_set": "humanoid"}), hashlib.sha256(b"model").hexdigest())
+
+    def test_a_changed_file_is_measured_again(self):
+        self.assertNotEqual(ground.measured_digest(b"model", {}), ground.measured_digest(b"other", {}))
+
+    def test_changed_settings_are_measured_again(self):
+        plain = ground.measured_digest(b"model", {})
+        allowed = ground.measured_digest(b"model", {"allow": {"cpause1": {"slide": 0.1, "reason": "a shuffle"}}})
+        self.assertNotEqual(plain, allowed)
+        self.assertNotEqual(allowed, ground.measured_digest(b"model", {"allow": {"cpause1": {"slide": 0.2, "reason": "a shuffle"}}}))
+        self.assertNotEqual(plain, ground.measured_digest(b"model", {"dragging": {"bones": ["tail"], "reason": "sweeps"}}))
+        self.assertNotEqual(plain, ground.measured_digest(b"model", {"no_feet": "a slug"}))
+        self.assertEqual(ground.measured_digest(b"model", {"allow": {"a": {"x": 1}, "b": {"y": 2}}}), ground.measured_digest(b"model", {"allow": {"b": {"y": 2}, "a": {"x": 1}}}))
 
 
 class CompiledModelTests(unittest.TestCase):
