@@ -123,7 +123,9 @@ Planted feet are not enough: a move that is over within a few frames reads as
 a glitch. Every measured clip also fails when a pose leaves the motion and is
 back on the next key (`flash`, a one-frame pop, often left by a per-frame foot
 lock) or within two keys either side (`burst`, a rear-up, lunge or dodge that
-is out and back inside a tenth of a second).
+is out and back inside a tenth of a second). Clips are posed at 30 frames a
+second; a clip too short to give five frames is posed at its own keys as well,
+so a stub clip that leaves its pose and returns inside one frame still fails.
 
 Standing by (the idle clips and the ready loops) is held tighter: it also fails
 when the front feet or the rear feet are all off the ground while the other end
@@ -143,7 +145,8 @@ a creature shifts its position in a fight, are measured too. Feet may travel in
 a step, but it fails when the body (less any `dragging` part) leaves the ground
 or dips below it, or when
 its poses are far from the ready stance (`snap`): a shuffle must not be a
-gallop stride.
+gallop stride. A model without ready loops is compared with its pause loop;
+with neither, its steps fail.
 
 - `dragging`: bones whose skin rests on the ground without being a foot (a tail
   tip, a belly), with the reason.

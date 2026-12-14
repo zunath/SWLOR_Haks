@@ -232,6 +232,19 @@ class CombatStepTests(unittest.TestCase):
         steady = ground.step_result("ccwalkl", ground.measure_frames(rest, [rest, stepping, rest], owners, frozenset({"belly"})))
         self.assertEqual(ground.faults("tick", {"ccwalkl": steady}, {}), [])
 
+    def test_a_step_is_compared_with_a_pause_loop_when_there_is_no_ready_loop(self):
+        # The two droid models have all four combat steps and cpause1 only: their steps were compared with nothing.
+        self.assertEqual(ground.stance_loop({"cpause1", "creadyr", "ccwalkl"}), "creadyr")
+        self.assertEqual(ground.stance_loop({"cpause1", "creadyl", "ccwalkl"}), "creadyl")
+        self.assertEqual(ground.stance_loop({"cpause1", "ccwalkl"}), "cpause1")
+        self.assertIsNone(ground.stance_loop({"ccwalkl"}))
+
+    def test_a_step_with_no_loop_to_compare_with_fails(self):
+        result = {**ground.step_result("ccwalkl", ground.measure_frames(self.rest, [self.rest, self.rest])), "snap": float("inf")}
+        faults = ground.faults("droid", {"ccwalkl": result}, {})
+        self.assertEqual(len(faults), 1)
+        self.assertIn("no ready or pause loop to compare the step with", faults[0])
+
     def test_a_standing_clip_has_no_snap(self):
         result = ground.step_result("cpause1", ground.measure_frames(self.rest, [self.rest, self.rest]), self.rest, [self.rest])
         self.assertNotIn("snap", result)
@@ -288,6 +301,32 @@ class PoseFlashTests(unittest.TestCase):
         results = self.clip([self.rest, self.rest, pop, self.rest, self.rest])
         allow = {"ccloseh": {"flash": 0.2, "burst": 0.2, "hover": 0.0, "reason": "a test creature that blinks"}}
         self.assertEqual(ground.faults("box", results, allow), [])
+
+
+class ShortClipTests(unittest.TestCase):
+    """The brown lizard's dodge lasts 0.04 s with five keys: posed at 30 frames a second it was two frames, its two
+    ends, and whatever the limbs did in between was never measured."""
+
+    def test_a_clip_of_normal_length_is_posed_every_frame(self):
+        times = ground.sample_times(1.0, [0.0, 0.013, 0.5, 1.0])
+        self.assertEqual(len(times), 31)
+        self.assertNotIn(0.013, times)
+
+    def test_a_short_clip_is_posed_at_its_own_keys_too(self):
+        self.assertEqual(ground.sample_times(0.04, [0.0, 0.01, 0.02, 0.03, 0.04]), [0.0, 0.01, 0.02, 0.03, 0.04])
+        self.assertEqual(ground.sample_times(0.1, [0.0, 0.05, 0.1]), [0.0, 0.03333, 0.05, 0.06667, 0.1])
+
+    def test_a_clip_without_length_still_gives_two_poses(self):
+        self.assertEqual(ground.sample_times(0.0, [0.0]), [0.0, 0.0])
+
+    def test_a_pop_between_the_ends_of_a_short_clip_is_found(self):
+        rest = creature()
+        hop = creature(feet_shift=(0.0, 0.0, 0.2), body_shift=(0.0, 0.0, 0.2))
+        ends_only = [rest, rest]
+        with_keys = [rest, hop, rest]
+        self.assertEqual(ground.pops(ends_only)["flash"], 0.0)
+        self.assertGreater(ground.pops(with_keys)["flash"], ground.limits(1.0, 2.0)["flash"])
+        self.assertGreater(ground.measure_frames(rest, with_keys)["hover"], ground.limits(1.0, 2.0)["hover"])
 
 
 class AttackCutTests(unittest.TestCase):

@@ -33,7 +33,11 @@ Walk, run, turn, knockdown and death clips are not measured: the engine moves th
 combat steps (ccwalkf, ccwalkb, ccwalkl, ccwalkr) play when a creature shifts its position in a fight, so they are
 measured too: their feet may travel and the body may clear the ground by up to 3 cm or 1% of the creature's height,
 but a hop or a dip below the ground fails. A step also fails when its poses are far from the ready stance (snap: more
-than 20% of the creature's height, or of half its length if that is more), so a shuffle cannot be a gallop stride.
+than 20% of the creature's height, or of half its length if that is more), so a shuffle cannot be a gallop stride
+(a model without ready loops is compared with its pause loop; with neither, its steps fail).
+
+Clips are posed at 30 frames a second. A clip too short to give five frames is posed at its own keys as well, so a
+dodge that is out and back inside one frame is still measured.
 
 Every creature model that is new, changed, renamed or copied against the base branch must be listed in
 CreatureGroundContact.json, so a replaced creature cannot ship unmeasured. The base branch is origin/master, or the
@@ -80,7 +84,6 @@ STANDING = ("cpause1", "cpause2", "creadyr", "creadyl", "ctaunt", "cconjure1", "
 ATTACK = ("ccloseh", "cclosel", "creach", "ca1slashl", "ca1slashr", "ca1stab")
 # The engine moves the creature during a combat step, so its feet may travel; a hop or a dip still shows.
 STEPS = ("ccwalkf", "ccwalkb", "ccwalkl", "ccwalkr")
-READY = "creadyr"
 # The loops a creature stands in, in and out of a fight: neither end of the body may leave the ground in them.
 IDLE = ("cpause1", "cpause2", "creadyr", "creadyl")
 # A creature whose appearance row has model type F plays the humanoid clips instead, by what it holds.
@@ -94,8 +97,10 @@ HUMANOID_ATTACK = (tuple(f"{hold}{strike}" for hold in HOLDS for strike in ("clo
 HUMANOID_IDLE = ("pause1", "pause2", "plpause1") + tuple(f"{hold}ready{side}" for hold in HOLDS for side in "rl")
 APPEARANCE = HAKS / "sw_2da" / "appearance.2da"
 FRAMES_PER_SECOND = 30
+# A clip too short to give this many frames is posed at its own keys as well, so a move between two frames is seen.
+SHORT_CLIP_FRAMES = 5
 # Raise this when the measured clips or the limits change: every listed model is then measured again.
-RULES = 9
+RULES = 10
 
 
 def limits(height: float, length: float) -> dict[str, float]:
@@ -230,6 +235,11 @@ class Model:
             weights = np.where(weights > 0, weights, 0.0)
             item["bones"] = ([names.get(b, "") for b in range(max(used) + 1)], refs, weights / np.maximum(weights.sum(1, keepdims=True), 1e-9))
         self.meshes.append(item)
+
+    def key_times(self, clip: str) -> list[float]:
+        """Every key time of a clip, over all its nodes."""
+        return sorted({float(stamp) for track in self.clips[clip]["tracks"].values() for kind in ("position", "rotation")
+                       if track.get(kind) is not None for stamp in track[kind][0]})
 
     def local(self, clip: str | None, name: str, time: float):
         node = self.nodes[name]
@@ -375,6 +385,21 @@ def measure_frames(rest: np.ndarray, frames: list[np.ndarray], owners: list[str]
             "height": height, "length": length, "patches": len(patches)}
 
 
+def sample_times(length: float, keys=()) -> list[float]:
+    """The times a clip is posed at: every frame at 30 a second, and for a clip too short to give five frames
+    its own key times as well. A dodge that is out and back inside a frame would otherwise be posed at its two ends only."""
+    count = max(2, int(round(length * FRAMES_PER_SECOND)) + 1)
+    times = {round(length * index / (count - 1), 5) for index in range(count)}
+    if count < SHORT_CLIP_FRAMES:
+        times |= {round(float(time), 5) for time in keys if 0.0 < time < length}
+    return sorted(times) if len(times) > 1 else [0.0, length]
+
+
+def stance_loop(have) -> str | None:
+    """The loop a combat step is compared with: a ready loop, or a pause loop for a model that has no ready loop."""
+    return next((loop for loop in ("creadyr", "creadyl", "cpause1", "cpause2") if loop in have), None)
+
+
 def measure(model: Model, clips=STANDING + ATTACK, dragging: frozenset[str] = frozenset()) -> dict[str, dict[str, float]]:
     model.skin()
     rest = model.pose(None, 0.0)
@@ -382,11 +407,12 @@ def measure(model: Model, clips=STANDING + ATTACK, dragging: frozenset[str] = fr
     for clip in clips:
         if clip not in model.clips:
             continue
-        length = model.clips[clip]["length"]
-        count = max(2, int(round(length * FRAMES_PER_SECOND)) + 1)
-        frames = [model.pose(clip, length * index / (count - 1)) for index in range(count)]
-        ready = model.pose(READY, 0.0) if clip in STEPS and READY in model.clips else None
+        frames = [model.pose(clip, time) for time in sample_times(model.clips[clip]["length"], model.key_times(clip))]
+        loop = stance_loop(model.clips) if clip in STEPS else None
+        ready = model.pose(loop, 0.0) if loop else None
         out[clip] = step_result(clip, {**measure_frames(rest, frames, model.owners, dragging), **pops(frames)}, ready, frames, dragging != EVERY_BONE)
+        if clip in STEPS and ready is None:
+            out[clip]["snap"] = math.inf
         if ready_loops(clip):
             stance = [pose for loop in ready_loops(clip, model.clips) for pose in loop_poses(model, loop)]
             out[clip]["cut"] = cut(frames, stance) if stance else math.inf
@@ -495,8 +521,8 @@ def faults(name: str, results: dict[str, dict[str, float]], allow: dict[str, dic
         allowed = allow.get(clip, {})
         for kind, text in words.items():
             ceiling = max(limit[kind], float(allowed.get(kind, 0.0)))
-            if kind == "cut" and math.isinf(result.get(kind, 0.0)):
-                out.append(f"{name} {clip}: the model has no ready or pause loop to compare the start and end of the attack with")
+            if kind in ("cut", "snap") and math.isinf(result.get(kind, 0.0)):
+                out.append(f"{name} {clip}: the model has no ready or pause loop to compare the {'start and end of the attack' if kind == 'cut' else 'step'} with")
             elif result.get(kind, 0.0) > ceiling + 1e-4:
                 out.append(f"{name} {clip}: {text} {result[kind] * 100:.1f} cm (limit {ceiling * 100:.1f} cm)")
     for clip, allowed in allow.items():
