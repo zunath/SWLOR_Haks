@@ -89,6 +89,18 @@ class GroundContactMetricTests(unittest.TestCase):
         self.assertAlmostEqual(ground.measure_frames(self.rest, [self.rest, sunk], ["body"] * len(self.rest), every)["sink"], 0.1, places=3)
         self.assertTrue(ground.dragging_bones("snake", {"no_feet": " "}, problems) and problems)
 
+    def test_a_footed_model_with_no_foot_on_the_ground_fails(self):
+        hung = creature()
+        hung[:16, 2] += np.linspace(0.0, 0.9, 16)          # no four vertices share the ground
+        results = {"cpause1": ground.measure_frames(hung, [hung, hung])}
+        self.assertEqual(results["cpause1"]["patches"], 0)
+        problems = ground.footless("ghost", results, frozenset())
+        self.assertEqual(len(problems), 1)
+        self.assertIn("no foot was found", problems[0])
+        self.assertEqual(ground.footless("slug", results, ground.EVERY_BONE), [])
+        self.assertEqual(ground.footless("box", {"cpause1": self.measure()}, frozenset()), [])
+        self.assertEqual(ground.footless("empty", {}, frozenset()), [])
+
     def test_an_allowance_needs_a_reason_and_a_fault(self):
         clean = {"cpause1": dict(self.measure(), )}
         self.assertTrue(any("reason" in line for line in ground.faults("m", clean, {"cpause1": {"slide": 0.1}})))
@@ -322,6 +334,21 @@ class AttackCutTests(unittest.TestCase):
         self.assertAlmostEqual(small, 0.03)
         self.assertAlmostEqual(large, 0.12)
 
+    def test_a_model_without_ready_loops_is_compared_with_its_pause_loops(self):
+        # The sandworm has cpause1, ccloseh and ca1stab but no creadyr: its attacks were never compared with anything.
+        self.assertEqual(ground.ready_loops("ccloseh", {"cpause1", "ccloseh"}), ("cpause1",))
+        self.assertEqual(ground.ready_loops("ccloseh", {"cpause1", "creadyl", "ccloseh"}), ("creadyl",))
+        self.assertEqual(ground.ready_loops("1hslashl", {"pause1", "pause2", "1hslashl"}), ("pause1", "pause2"))
+        self.assertEqual(ground.ready_loops("ccloseh", {"ccloseh"}), ())
+        self.assertEqual(ground.ready_loops("cpause1", {"cpause1"}), ())
+
+    def test_an_attack_with_no_loop_to_start_from_fails(self):
+        still = creature()
+        result = {**ground.measure_frames(still, [still, still]), "cut": float("inf")}
+        faults = ground.faults("worm", {"ccloseh": result}, {})
+        self.assertEqual(len(faults), 1)
+        self.assertIn("no ready or pause loop", faults[0])
+
     def test_a_cut_may_be_allowed_with_a_reason(self):
         results = self.strike([self.crouch, self.crouch, self.rest], [self.rest])
         allowed = {"ccloseh": {"cut": 0.5, "reason": "bursts out of the ground"}}
@@ -394,6 +421,12 @@ class ChangedModelRuleTests(unittest.TestCase):
         self.assertIn("not listed", problems[0])
         self.assertEqual(ground.unlisted("base", None, set(), changed, lambda name: ("cpause1", "walk"), {"guard"}), [])
         self.assertEqual(ground.unlisted("base", None, {"guard"}, changed, lambda name: ("pause1",), {"guard"}), [])
+
+    def test_a_renamed_or_copied_model_is_a_changed_model(self):
+        diff = ["sw_cr_creature/c_new_name.mdl", "sw_cr_creature/c_edited.mdl", "sw_cr_creature/notes.txt"]
+        status = ["R  sw_cr_creature/c_old.mdl -> sw_cr_creature/c_moved.mdl", " M sw_cr_creature/c_touched.mdl", "?? sw_cr_creature/c_fresh.mdl",
+                  " D sw_cr_creature/c_gone.mdl", "D  sw_cr_creature/c_staged_gone.mdl", "C  sw_cr_creature/c_a.mdl -> sw_cr_creature/C_Copy.MDL"]
+        self.assertEqual(ground.changed_names(diff, status), {"c_new_name", "c_edited", "c_moved", "c_touched", "c_fresh", "c_copy"})
 
     def test_a_missing_or_ascii_model_has_no_clips(self):
         self.assertEqual(ground.model_clips("no_such_creature_model"), ())

@@ -102,8 +102,8 @@ cannot compile. After a client update, update `BUILD_VERSION` and
 ## Creature ground contact
 
 A creature whose feet bob, slide or leave the ground while it stands or strikes
-reads as floating in the client. Every animated creature model that is new or
-changed against `origin/master` must be listed in
+reads as floating in the client. Every animated creature model that is new,
+changed, renamed or copied against `origin/master` must be listed in
 `tools/CreatureGroundContact.json`, and its compiled model must pass. The check
 fails when it finds no base branch to compare against (`--base <ref>` names
 one; `--no-changed` skips that rule on purpose):
@@ -134,7 +134,9 @@ The client does not blend into a strike: it shows the first pose of the attack
 clip on the next frame, and the ready stance again right after the last. An
 attack clip therefore fails when its first or last pose is away from the
 nearest pose of the ready loops by more than 3% of the creature's size (`cut`);
-a humanoid attack clip is compared with the ready loops of its own hold.
+a humanoid attack clip is compared with the ready loops of its own hold. A model
+without ready loops is compared with its pause loops; with neither, its attack
+clips fail.
 
 The combat steps (`ccwalkf`, `ccwalkb`, `ccwalkl`, `ccwalkr`), which play when
 a creature shifts its position in a fight, are measured too. Feet may travel in
@@ -146,7 +148,8 @@ gallop stride.
 - `dragging`: bones whose skin rests on the ground without being a foot (a tail
   tip, a belly), with the reason.
 - `no_feet`: the reason a creature has no feet (a snake, a slug); only its sink
-  is measured.
+  is measured. Any other model fails when the check finds no foot on the ground
+  in its rest pose.
 - `allow`: a clip that cannot meet a limit, with the value it may reach and the
   reason. An allowance that is no longer needed fails the check.
 

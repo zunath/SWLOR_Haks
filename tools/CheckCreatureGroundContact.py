@@ -27,6 +27,7 @@ ready stance again right after the last. So every attack clip is also measured a
 
   cut    the first or the last pose of the attack clip is away from the nearest pose of the ready loops by more
          than 3% of the creature's size: the creature snaps into a crouch or a rear-up and snaps back out
+         (a model without ready loops is compared with its pause loops; with neither, its attack clips fail)
 
 Walk, run, turn, knockdown and death clips are not measured: the engine moves the creature during them. The
 combat steps (ccwalkf, ccwalkb, ccwalkl, ccwalkr) play when a creature shifts its position in a fight, so they are
@@ -34,13 +35,14 @@ measured too: their feet may travel and the body may clear the ground by up to 3
 but a hop or a dip below the ground fails. A step also fails when its poses are far from the ready stance (snap: more
 than 20% of the creature's height, or of half its length if that is more), so a shuffle cannot be a gallop stride.
 
-Every creature model that is new or changed against the base branch must be listed in
+Every creature model that is new, changed, renamed or copied against the base branch must be listed in
 CreatureGroundContact.json, so a replaced creature cannot ship unmeasured. The base branch is origin/master, or the
 first of master, origin/main, main and origin/HEAD that this checkout has; with none of them the check fails, because
 the rule could not run (--base names another branch, --no-changed skips the rule on purpose). A clip that cannot meet a limit is
 listed under the model's "allow" with the measured value it may reach and the reason. A part that rests on the
 ground without being a foot, such as a tail that sweeps it, is named by its bones under the model's "dragging".
 A creature with no feet at all (a snake, a slug) gives the reason under "no_feet"; only its sink is measured.
+Any other model must have a foot the check can find on the ground in its rest pose, or it fails.
 
 A creature whose appearance.2da row has model type F plays the humanoid clips (pause1, 1hslashl, dodges and
 the rest) instead of the creature clips, so those are the ones measured for it.
@@ -93,7 +95,7 @@ HUMANOID_IDLE = ("pause1", "pause2", "plpause1") + tuple(f"{hold}ready{side}" fo
 APPEARANCE = HAKS / "sw_2da" / "appearance.2da"
 FRAMES_PER_SECOND = 30
 # Raise this when the measured clips or the limits change: every listed model is then measured again.
-RULES = 8
+RULES = 9
 
 
 def limits(height: float, length: float) -> dict[str, float]:
@@ -385,19 +387,27 @@ def measure(model: Model, clips=STANDING + ATTACK, dragging: frozenset[str] = fr
         frames = [model.pose(clip, length * index / (count - 1)) for index in range(count)]
         ready = model.pose(READY, 0.0) if clip in STEPS and READY in model.clips else None
         out[clip] = step_result(clip, {**measure_frames(rest, frames, model.owners, dragging), **pops(frames)}, ready, frames, dragging != EVERY_BONE)
-        stance = [pose for loop in ready_loops(clip) if loop in model.clips for pose in loop_poses(model, loop)]
-        if stance:
-            out[clip]["cut"] = cut(frames, stance)
+        if ready_loops(clip):
+            stance = [pose for loop in ready_loops(clip, model.clips) for pose in loop_poses(model, loop)]
+            out[clip]["cut"] = cut(frames, stance) if stance else math.inf
     return out
 
 
-def ready_loops(clip: str) -> tuple[str, ...]:
-    """The ready loops an attack clip starts from and returns to; none for any other clip."""
+def ready_loops(clip: str, have=None) -> tuple[str, ...]:
+    """The loops an attack clip starts from and returns to; none for any other clip.
+
+    With the model's clips in have, only loops it has are given: its ready loops, or its pause loops when it
+    has no ready loop, because it then stands in those through a fight.
+    """
     if clip in ATTACK:
-        return ("creadyr", "creadyl")
-    if clip in HUMANOID_ATTACK:
-        return (f"{clip[:2]}readyr", f"{clip[:2]}readyl")
-    return ()
+        ready, pause = ("creadyr", "creadyl"), ("cpause1", "cpause2")
+    elif clip in HUMANOID_ATTACK:
+        ready, pause = (f"{clip[:2]}readyr", f"{clip[:2]}readyl"), ("pause1", "pause2")
+    else:
+        return ()
+    if have is None:
+        return ready
+    return tuple(loop for loop in ready if loop in have) or tuple(loop for loop in pause if loop in have)
 
 
 def loop_poses(model: Model, clip: str) -> list[np.ndarray]:
@@ -485,7 +495,9 @@ def faults(name: str, results: dict[str, dict[str, float]], allow: dict[str, dic
         allowed = allow.get(clip, {})
         for kind, text in words.items():
             ceiling = max(limit[kind], float(allowed.get(kind, 0.0)))
-            if result.get(kind, 0.0) > ceiling + 1e-4:
+            if kind == "cut" and math.isinf(result.get(kind, 0.0)):
+                out.append(f"{name} {clip}: the model has no ready or pause loop to compare the start and end of the attack with")
+            elif result.get(kind, 0.0) > ceiling + 1e-4:
                 out.append(f"{name} {clip}: {text} {result[kind] * 100:.1f} cm (limit {ceiling * 100:.1f} cm)")
     for clip, allowed in allow.items():
         if not str(allowed.get("reason", "")).strip():
@@ -493,6 +505,14 @@ def faults(name: str, results: dict[str, dict[str, float]], allow: dict[str, dic
         if clip in results and all(results[clip].get(kind, 0.0) <= clip_limits(clip, results[clip])[kind] for kind in words):
             out.append(f"{name} {clip}: the allowance is no longer needed, remove it")
     return out
+
+
+def footless(name: str, results: dict[str, dict[str, float]], dragging: frozenset[str]) -> list[str]:
+    """A model that is not declared footless must have a foot the check can find, or its hover, lift and slide are never measured."""
+    if dragging == EVERY_BONE or not results or any(result.get("patches") for result in results.values()):
+        return []
+    return [f"{name}: no foot was found on the ground in the rest pose, so hover, lift and slide cannot be measured: "
+            f"put the rest pose on the ground, or give the reason under no_feet"]
 
 
 BASES = ("origin/master", "master", "origin/main", "main", "origin/HEAD")
@@ -508,18 +528,24 @@ def base_ref(requested: str | None, exists=resolves) -> str | None:
 
 
 def changed_models(base: str) -> set[str]:
-    """Creature models added or changed against the base branch, committed or not."""
-    names: set[str] = set()
-    for arguments in (["diff", "--name-only", "--diff-filter=AM", f"{base}...HEAD", "--", "sw_cr_creature"],
+    """Creature models added, changed, renamed or copied against the base branch, committed or not."""
+    outputs = []
+    for arguments in (["diff", "--name-only", "--diff-filter=AMRC", f"{base}...HEAD", "--", "sw_cr_creature"],
                       ["status", "--porcelain", "--", "sw_cr_creature"]):
         result = subprocess.run(["git", "-C", str(HAKS), *arguments], capture_output=True, text=True)
         if result.returncode:
             raise SystemExit(f"git {' '.join(arguments[:2])} failed: {result.stderr.strip()}")
-        for line in result.stdout.splitlines():
-            path = line.split()[-1] if arguments[0] == "status" else line
-            if path.lower().endswith(".mdl") and not line.startswith(" D") and not line.startswith("D "):
-                names.add(Path(path).stem.lower())
-    return names
+        outputs.append(result.stdout.splitlines())
+    return changed_names(*outputs)
+
+
+def changed_names(diff: list[str], status: list[str]) -> set[str]:
+    """Model names from `git diff --name-only` lines (a rename is listed under its new path) and `git status --porcelain` lines."""
+    paths = list(diff)
+    for line in status:
+        if line[:2].strip() and "D" not in line[:2]:
+            paths.append(line[3:].split(" -> ")[-1].strip().strip('"'))
+    return {Path(path).stem.lower() for path in paths if path.lower().endswith(".mdl")}
 
 
 def unlisted(base: str | None, requested: str | None, listed: set[str], changed=changed_models, clips=None, humanoid: set[str] | None = None) -> list[str]:
@@ -580,9 +606,11 @@ def main() -> int:
         if not (args.model or args.all) and current:
             continue
         found: list[str] = []
-        results = measure(Model(data), clips, dragging_bones(name, entry, found))
+        dragging = dragging_bones(name, entry, found)
+        results = measure(Model(data), clips, dragging)
         if not results:
             found.append(f"{name}: has none of the {clip_set} clips to measure")
+        found += footless(name, results, dragging)
         measured += 1
         if args.model or args.all:
             for clip, result in results.items():
