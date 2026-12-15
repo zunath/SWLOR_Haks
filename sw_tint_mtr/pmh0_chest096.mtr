@@ -1,5 +1,5 @@
 renderhint NormalAndSpecMapped
-texture1 ez_b_n
+texture1 hd_plate_n
 texture2 null
 texture3 null
 texture4 null
@@ -7,10 +7,10 @@ texture5 null
 customshaderVS vslit_sm_nm
 customshaderFS fs_plt_tinter_nm
 texture0 plt_white
-texture7 tm_c6ecb6362f1ff
+texture7 tm_7ae3b13fa500d
 texture10 plt_palette
-parameter float tintMapWidth 512.0
-parameter float tintMapHeight 512.0
+parameter float tintMapWidth 1024.0
+parameter float tintMapHeight 1024.0
 parameter float rowSkin 0.000244
 parameter float rowHair 0.086182
 parameter float rowMetal1 0.172119
