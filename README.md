@@ -162,6 +162,54 @@ entry's `allow`, `dragging` and `no_feet` settings, so changing any of them
 measures the model again. `BuildHaks.cmd` runs the check, so a HAK build
 stops on a floating creature.
 
+## Creature rig kept
+
+A creature's walk, attack and death live in its skeleton and its clips. A
+replacement model on a rig of its own (joints hung under the root, bones
+missing, attack clips without a `hit` event) hobbles, slides and stops
+swinging. Every creature model in `sw_cr_creature` that is changed against
+`origin/master` is compared with the file it replaces there (`--base <ref>`
+names another base):
+
+```powershell
+python -B tools/CheckCreatureRigKept.py
+python -B -m unittest discover -s tools -p TestCreatureRigKept.py
+```
+
+The check fails when the new model:
+
+- drops a bone, or hangs one under another parent;
+- drops a clip, or a clip loses an event (`hit`, `snd_footstep`) or no longer
+  moves any bone;
+- changes its supermodel, which changes every clip the model inherits.
+
+A bone is a node that a clip moves or a skin is weighted to, and every node
+above one. Mesh nodes that are not bones may be renamed, added or removed, and
+bones and clips may be added. On a model with a supermodel every node except a
+skin mesh counts as a bone, because the inherited clips drive nodes by name.
+Compiled and ASCII models are both read. A new model has nothing to be compared
+with and passes.
+
+When the skeleton or the clips cannot be kept (the original skeleton is being
+restored over a bad replacement, the owner approved a new rig), record why in
+`tools/CreatureRigChanges.json`. The failing check prints the entry to add:
+
+```json
+"c_name": {"replaces": "<sha256 of the replaced file>", "reason": "why the rig changed"}
+```
+
+`replaces` ties the entry to that one replacement, so it does not excuse a
+later one. An entry for a model that keeps its rig fails the check.
+
+For a creature whose original skeleton sits further back in the history,
+compare the working model with any older commit:
+
+```powershell
+python -B tools/CheckCreatureRigKept.py --model c_name --against <commit>
+```
+
+`BuildHaks.cmd` runs the check, so a HAK build stops on a replaced rig.
+
 ## Model compiler
 
 Use CleanModels CLI v4.4.2 bundled with [cleanmodels-qt v1.1.7](https://github.com/plenarius/cleanmodels-qt/releases/tag/v1.1.7).

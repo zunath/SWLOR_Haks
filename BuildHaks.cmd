@@ -15,6 +15,9 @@ if errorlevel 1 exit /b %errorlevel%
 rem Creature feet stay on the ground in standing and attack clips; a floating creature is obvious in game.
 python -B tools/CheckCreatureGroundContact.py
 if errorlevel 1 exit /b %errorlevel%
+rem A replaced creature model keeps the skeleton and clips of the model it replaces; a rig of its own hobbles and slides.
+python -B tools/CheckCreatureRigKept.py
+if errorlevel 1 exit /b %errorlevel%
 python -B tools/CheckNeckModels.py
 if errorlevel 1 exit /b %errorlevel%
 python -B tools/GenerateShoulderModels.py --check
