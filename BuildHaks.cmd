@@ -57,3 +57,6 @@ exit /b 1
 call "%PACKER%" -k
 if errorlevel 1 exit /b %errorlevel%
 python -B tools/CheckPackedLods.py
+if errorlevel 1 exit /b %errorlevel%
+rem Mark this build: the next one compares creature rigs with it, so a replaced rig that merged unchecked still stops a build.
+python -B tools/CheckCreatureRigKept.py --built

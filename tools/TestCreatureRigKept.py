@@ -240,6 +240,20 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(found[1], "c_root: 2 creature models inherit their clips from it: c_a, c_b")
         self.assertEqual(rig.judge("c_root", self.original, self.original, None, ["c_a"]), [])
 
+    def test_an_entry_can_name_more_than_one_replaced_file(self):
+        entry = {"replaces": ["0" * 64, self.digest], "allows": ["parents", "bones"], "reason": "one model now stands in for two"}
+        self.assertEqual(rig.malformed({"c_test": entry}), [])
+        self.assertEqual(rig.judge("c_test", self.original, self.flat, entry), [])
+        self.assertEqual(len(rig.malformed({"c_test": {**entry, "replaces": []}})), 1)
+        self.assertEqual(len(rig.malformed({"c_test": {**entry, "replaces": ["abc"]}})), 1)
+
+    def test_a_repointed_row_names_the_model_it_showed_before(self):
+        found = rig.judge("c_new", self.original, self.flat, None, replaced="c_old, the model its appearance row showed before")
+        self.assertIn("keep the skeleton and clips of c_old, the model its appearance row showed before", found[-1])
+        dropped = rig.judge("c_new", self.original, source(skeleton=without(SKELETON, "foot"), clips={**CLIPS, "cwalk": (("snd_footstep",), ("leg",))}),
+                            None, replaced="c_old, the model its appearance row showed before")
+        self.assertEqual(dropped[0], "c_new: drops 1 of the 6 bones of c_old, the model its appearance row showed before: foot")
+
     def test_an_entry_without_a_reason_accepts_nothing(self):
         found = rig.judge("c_test", self.original, self.flat, {"replaces": self.digest, "allows": ["parents"], "reason": " "})
         self.assertTrue(found and found[0].startswith("c_test: hangs 4 bones under another parent"))
@@ -259,8 +273,39 @@ class ManifestTests(unittest.TestCase):
 
 
 class BuildTests(unittest.TestCase):
-    def test_the_hak_build_runs_the_check(self):
-        self.assertIn("python -B tools/CheckCreatureRigKept.py", (HAKS / "BuildHaks.cmd").read_text())
+    def test_the_hak_build_runs_the_check_and_marks_a_build_that_succeeded(self):
+        lines = [line.strip() for line in (HAKS / "BuildHaks.cmd").read_text().splitlines()]
+        self.assertIn("python -B tools/CheckCreatureRigKept.py", lines)
+        # the mark is the last step, so only a build that got through every check and the packing moves it
+        self.assertEqual(lines[-1], "python -B tools/CheckCreatureRigKept.py --built")
+        self.assertEqual(lines[-3], "if errorlevel 1 exit /b %errorlevel%")
+
+    def test_the_build_mark_belongs_to_one_working_tree(self):
+        self.assertTrue(rig.BUILD_REF.startswith("refs/worktree/"))
+
+
+class AppearanceRowTests(unittest.TestCase):
+    TABLE = "2DA V2.0\n\n   LABEL  STRING_REF  NAME  RACE  ENVMAP\n{rows}\n"
+
+    def table(self, *rows: str) -> dict:
+        return rig.row_models(self.TABLE.format(rows="\n".join(rows)))
+
+    def test_each_row_gives_its_model_in_lower_case(self):
+        found = self.table('10040 "[SWLOR] Gizka" **** c_gizka C_Gizka ****', "10041 Empty **** **** **** ****", '5 "Two words" 12 x P_Body default')
+        self.assertEqual(found, {"10040": "c_gizka", "5": "p_body"})
+
+    def test_a_table_without_a_model_column_gives_nothing(self):
+        self.assertEqual(rig.row_models("2DA V2.0\n\n   LABEL  NAME\n0 a b\n"), {})
+
+    def test_a_row_pointed_at_another_model_pairs_it_with_the_one_before(self):
+        before = self.table("1 a 0 n c_old e", "2 b 0 n c_same e", "3 c 0 n c_gone e", "4 d 0 n c_old e")
+        after = self.table("1 a 0 n c_new e", "2 b 0 n c_same e", "4 d 0 n c_new e", "9 z 0 n c_added e")
+        self.assertEqual(rig.repointed(before, after), [("c_new", "c_old")])
+
+    def test_the_shipped_table_is_read(self):
+        found = rig.row_models((HAKS / rig.APPEARANCE).read_text(encoding="latin-1"))
+        self.assertEqual(found["10040"], "c_gizka")
+        self.assertEqual(found["10339"], "c_gizka")
 
 
 class ChangedPathTests(unittest.TestCase):

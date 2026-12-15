@@ -198,6 +198,11 @@ nodes by name. Compiled and ASCII models are both read. A new model has nothing
 to be compared with and passes; a renamed model is compared with the file it
 was renamed from.
 
+A creature whose `appearance.2da` row is pointed at another model file is
+compared with the model the row showed before: to a player that is the same
+creature replaced, and it is how about half of the generated replacements
+shipped.
+
 A model in another folder is compared the same way when a creature model
 inherits its clips from it, directly or through other supermodels
 (`sw_pt_root/pme0.mdl` for `c_lizardman01`, `jedi_anim` for the saber users):
@@ -213,7 +218,7 @@ strike has one impact where the old one had two), record why in
 ```
 
 `replaces` ties the entry to that one replacement, so it does not excuse a
-later one. `allows` lists the kinds of change the reason covers, so an entry
+later one (it may be a list, when one model replaces more than one). `allows` lists the kinds of change the reason covers, so an entry
 for a lost sound event does not excuse a dropped skeleton. A kind that is
 allowed and not needed fails, and so does an entry for a changed model that
 keeps everything.
@@ -226,7 +231,16 @@ matter):
 python -B tools/CheckCreatureRigKept.py --model c_name --against <commit>
 ```
 
-`BuildHaks.cmd` runs the check, so a HAK build stops on a replaced rig.
+The check compares with two baselines. On a branch it is the commit the branch
+left `origin/master` at, so a pull request is checked before it merges.
+`BuildHaks.cmd` runs the check and, as its last step, marks the commit of a
+build that succeeded (`--built`, the ref `refs/worktree/hak-build` of that
+working tree); the next build compares with that mark as well. A replacement
+that merged unchecked therefore still stops the build that would ship it. The
+first build of a working tree has no mark and compares with the base branch
+only. A model that changed more than once since a baseline is checked commit by
+commit, each change with the entries of its own commit, so an entry may be
+removed or replaced by a later one.
 
 ## Model compiler
 
