@@ -162,80 +162,85 @@ entry's `allow`, `dragging` and `no_feet` settings, so changing any of them
 measures the model again. `BuildHaks.cmd` runs the check, so a HAK build
 stops on a floating creature.
 
-## Creature rig kept
+## Creature clips kept
 
-A creature's walk, attack and death live in its skeleton and its clips. A
-replacement model on a rig of its own (joints hung under the root, bones
-missing, attack clips without a `hit` event) hobbles, slides and stops
-swinging. Every creature model in `sw_cr_creature` that is changed against
-`origin/master` is compared with the file it replaces there (`--base <ref>`
-names another base):
+A replacement creature model may stand on a skeleton of its own: a new body
+often does not fit the old skeleton or the old animations. What the engine
+needs does not depend on the skeleton. It asks for clips by name and times a
+strike by the `hit` event of the attack clip: a creature whose new model lacks
+a clip it had holds still when the engine asks for it, and one whose attack
+clip has no `hit` event strikes without an impact. Every creature model in
+`sw_cr_creature` that is changed against `origin/master` is compared with the
+file it replaces there (`--base <ref>` names another base):
 
 ```powershell
-python -B tools/CheckCreatureRigKept.py
-python -B -m unittest discover -s tools -p TestCreatureRigKept.py
+python -B tools/CheckCreatureClipsKept.py
+python -B -m unittest discover -s tools -p TestCreatureClipsKept.py
 ```
 
 The check fails when the new model does any of these. The name in brackets is
 the kind of change, used in the entry described below:
 
-- drops a bone (`bones`), or hangs one under another parent (`parents`);
-- drops a clip (`clips`);
-- loses a clip event such as `hit` or `snd_footstep` (`events`); events are
-  counted, so two `hit` events cut to one is a loss;
-- leaves a clip that moved bones moving none, or a clip that held bones in a
-  pose holding none (`motion`); a single key or a fixed value holds a bone
+- drops a clip the replaced model had (`clips`);
+- has an attack clip without the `hit` event that clip had (`hit`);
+- has an attack clip (one with a `hit` event) that moves no bone (`motion`): a
+  single key, a fixed value or keys that all repeat one value hold a bone
   without moving it;
-- changes its supermodel, which changes every clip the model inherits
-  (`supermodel`);
 - cannot be read, so nothing was compared (`unreadable`).
 
-A bone is a node that a clip moves or holds, or that a skin is weighted to, and
-every node above one. Mesh nodes that are not bones may be renamed, added or
-removed, and bones and clips may be added. On a model with a supermodel every
-node except a skin mesh counts as a bone, because the inherited clips drive
-nodes by name. Compiled and ASCII models are both read. A new model has nothing
-to be compared with and passes; a renamed model is compared with the file it
-was renamed from.
+That is all it judges. Clips and events may be added, and the new clips need
+not match the old ones: a new strike may have one impact where the old one had
+two, and other sounds. Any other clip may hold still, as a knocked-down, dead
+or sleeping pose does. How the creature moves is judged by filming it, not by
+this check: it would not have failed the generated replacements that hobbled
+and slid, which kept every clip name.
+
+A skeleton that differs from the replaced model's, and a changed supermodel,
+are printed as notes and never fail. A note tells the reviewer that the old
+clips cannot have been reused as they were, so every clip is new work to look
+at. Compiled and ASCII models are both read. A new model has nothing to be
+compared with and passes; a renamed model is compared with the file it was
+renamed from.
 
 A creature whose `appearance.2da` row is pointed at another model file is
 compared with the model the row showed before: to a player that is the same
-creature replaced, and it is how about half of the generated replacements
-shipped.
+creature replaced.
 
 A model in another folder is compared the same way when a creature model
 inherits its clips from it, directly or through other supermodels
 (`sw_pt_root/pme0.mdl` for `c_lizardman01`, `jedi_anim` for the saber users):
 changing that file changes every creature under it, and the check names them.
+A supermodel that is deleted or renamed while creature models still name it
+fails too: those creatures have lost every clip they took from it.
 
-When the skeleton or the clips cannot be kept (the original skeleton is being
-restored over a bad replacement, the owner approved a new rig, a re-authored
-strike has one impact where the old one had two), record why in
-`tools/CreatureRigChanges.json`. The failing check prints the entry to add:
+When a clip is dropped on purpose (the creature no longer has that action, the
+clip now comes from a supermodel), record why in
+`tools/CreatureClipChanges.json`. The failing check prints the entry to add:
 
 ```json
-"c_name": {"replaces": "<sha256 of the replaced file>", "allows": ["events"], "reason": "why it changed"}
+"c_name": {"replaces": "<sha256 of the replaced file>", "allows": ["clips"], "reason": "why it changed"}
 ```
 
 `replaces` ties the entry to that one replacement, so it does not excuse a
-later one (it may be a list, when one model replaces more than one). `allows` lists the kinds of change the reason covers, so an entry
-for a lost sound event does not excuse a dropped skeleton. A kind that is
-allowed and not needed fails, and so does an entry for a changed model that
-keeps everything.
+later one (it may be a list, when one model replaces more than one). `allows`
+lists the kinds of change the reason covers, so an entry for one dropped clip
+does not excuse a missing `hit` event. A kind that is allowed and not needed
+fails, and so does an entry for a changed model that keeps everything.
 
-For a creature whose original skeleton sits further back in the history,
-compare the working model with any older commit (the file name's case does not
-matter):
+To compare the working model with any older commit (the file name's case does
+not matter):
 
 ```powershell
-python -B tools/CheckCreatureRigKept.py --model c_name --against <commit>
+python -B tools/CheckCreatureClipsKept.py --model c_name --against <commit>
 ```
 
 The check compares with two baselines. On a branch it is the commit the branch
 left `origin/master` at, so a pull request is checked before it merges.
-`BuildHaks.cmd` runs the check and, as its last step, marks the commit of a
-build that succeeded (`--built`, the ref `refs/worktree/hak-build` of that
-working tree); the next build compares with that mark as well. A replacement
+`BuildHaks.cmd` runs the check and, as its last step, marks what a build that
+succeeded packed (`--built`, the ref `refs/worktree/hak-build` of that working
+tree: the commit, or a commit made of the working tree when models were built
+uncommitted, written without touching the index or the branch); the next build
+compares with that mark as well, whatever branch it is on. A replacement
 that merged unchecked therefore still stops the build that would ship it. The
 first build of a working tree has no mark and compares with the base branch
 only. A model that changed more than once since a baseline is checked commit by

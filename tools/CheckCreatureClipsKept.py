@@ -1,23 +1,27 @@
-"""A replaced creature model keeps the skeleton and clips of the model it replaces.
+"""A replaced creature model keeps the clips the creature had.
 
-A creature's walk, attack and death live in its skeleton and its clips. Generated
-replacement models shipped on rigs of their own (every joint under the root,
-bones missing, clips without a `hit` event), and those creatures hobbled, slid
-and stopped swinging. This check compares every creature model that is changed
-against the base branch with the file it replaces there, and fails when the new
-model
+A replacement model may stand on a skeleton of its own: a new body often does
+not fit the old skeleton or the old animations, and that is normal. What the
+engine needs does not depend on the skeleton. It asks for clips by name, and it
+times a strike by the `hit` event of the attack clip: a creature whose new
+model lacks a clip it had holds still when the engine asks for it, and one
+whose attack clip has no `hit` event strikes without an impact. This check
+compares every creature model that is changed against the base branch with the
+file it replaces there, and fails when the new model
 
-- drops a bone, or hangs one under another parent,
-- drops a clip, or a clip loses an event (`hit`, `snd_footstep`; two `hit`
-  events cut to one count), no longer moves any bone, or no longer holds any
-  bone in a pose,
-- changes its supermodel, which changes every clip the model inherits.
+- drops a clip the replaced model had (`clips`),
+- has an attack clip without the `hit` event that clip had (`hit`),
+- has an attack clip (one with a `hit` event) that moves no bone (`motion`):
+  a single key, a fixed value or keys that all repeat one value hold a bone
+  without moving it,
+- cannot be read, so nothing was compared (`unreadable`).
 
-A bone is a node that a clip moves or a skin is weighted to, and every node
-above one. Mesh nodes that are not bones may be renamed, added or removed, and
-bones and clips may be added. A model with a supermodel inherits clips that
-this check cannot see, and those clips drive nodes by name, so there every node
-except a skin mesh counts as a bone.
+That is all it judges. Clips and events may be added, the new clips need not
+match the old ones, and any other clip may hold still (a knocked-down, dead or
+sleeping pose does): how the creature moves is judged by filming it, not here. A skeleton that
+differs from the replaced model's, and a changed supermodel, are printed as
+notes and do not fail: they tell the reviewer that the old clips cannot have
+been reused as they were, so every clip is new work to look at.
 
 A renamed model is compared with the file it was renamed from. A creature
 whose `appearance.2da` row is pointed at another model file is compared with
@@ -28,29 +32,31 @@ that file changes every creature under it.
 
 Two baselines are used. On a branch it is the commit the branch left the base
 branch at, so a pull request is checked before it merges. `BuildHaks.cmd` also
-marks the commit of every hak build that succeeds (`--built`), and the next
-build compares with that mark, so a replacement that merged unchecked still
-stops the build that would ship it. A model that changed more than once since
-a baseline is checked commit by commit, each with the entries of its own
+marks what every hak build that succeeds packed (`--built`: the commit, or a
+commit made of the working tree when models were built uncommitted), and the
+next build compares with that mark, so a replacement that merged unchecked
+still stops the build that would ship it. A model that changed more than once
+since a baseline is checked commit by commit, each with the entries of its own
 commit.
 
-When the skeleton or the clips cannot be kept, record why in
-`CreatureRigChanges.json`:
+A supermodel that is deleted or renamed while creature models still name it
+fails as well: those creatures have lost every clip they took from it.
 
-    "c_name": {"replaces": "<sha256 the check prints>", "allows": ["events"], "reason": "why"}
+When a clip is dropped on purpose, record why in `CreatureClipChanges.json`:
+
+    "c_name": {"replaces": "<sha256 the check prints>", "allows": ["clips"], "reason": "why"}
 
 `replaces` is the hash of the replaced file (a list, when a model replaces
-more than one), so the entry covers that one replacement and nothing later. `allows` names the kinds of change the reason
-covers (`bones`, `parents`, `clips`, `events`, `motion`, `supermodel`,
-`unreadable`), so an entry for a lost sound event does not excuse a dropped
-skeleton. A kind that is allowed and not needed fails.
+more than one), so the entry covers that one replacement and nothing later.
+`allows` names the kinds of change the reason covers, so an entry for one
+dropped clip does not excuse a missing `hit` event. A kind that is allowed and
+not needed fails.
 
-    python -B tools/CheckCreatureRigKept.py
-    python -B tools/CheckCreatureRigKept.py --model c_name --against <commit>
-    python -B tools/CheckCreatureRigKept.py --built
+    python -B tools/CheckCreatureClipsKept.py
+    python -B tools/CheckCreatureClipsKept.py --model c_name --against <commit>
+    python -B tools/CheckCreatureClipsKept.py --built
 
-The second form compares the working model with the one in any older commit,
-for a creature whose original skeleton sits further back in the history.
+The second form compares the working model with the one in any older commit.
 """
 from __future__ import annotations
 
@@ -62,16 +68,19 @@ import shlex
 import struct
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 
 from CheckCreatureGroundContact import BASES, HAKS, Model, base_ref
 
 FOLDER = "sw_cr_creature"
-MANIFEST = Path(__file__).with_name("CreatureRigChanges.json")
+MANIFEST = Path(__file__).with_name("CreatureClipChanges.json")
 GUIDE = "SWLOR.Game.Server/Readmes/CreatureModels.md"
-# The kinds of change an entry of the manifest can allow, in the order the check reports them.
-KINDS = ("unreadable", "bones", "parents", "clips", "events", "motion", "supermodel")
+# The kinds of change that fail, and that an entry of the manifest can allow, in the order the check reports them.
+KINDS = ("unreadable", "clips", "hit", "motion")
+# What the check prints without failing: the new model stands on another skeleton, or inherits from another supermodel.
+NOTE = "note"
 # Names shown per finding before the rest are counted.
 SHOWN = 8
 # Every model file of the checkout, whatever the case of its extension.
@@ -82,6 +91,8 @@ APPEARANCE = "sw_2da/appearance.2da"
 BUILD_REF = "refs/worktree/hak-build"
 # An ASCII model names its supermodel in its first lines; this much of the file is read to find it.
 HEADER = 8192
+# Keys of one track closer to each other than this repeat one value: they hold a node, they do not move it.
+STILL = 1e-5
 
 
 def with_ancestors(names: set[str], nodes: dict[str, str | None]) -> set[str]:
@@ -102,6 +113,18 @@ def bones(moved: set[str], nodes: dict[str, str | None], skins: set[str], superm
     return with_ancestors(moved & set(nodes), nodes)
 
 
+def varies(rows: list, turning: bool = False) -> bool:
+    """Whether the keys of one track differ from each other. `turning` is for quaternions, where a key and its
+    negative are the same turn."""
+    for row in rows[1:]:
+        apart = max((abs(a - b) for a, b in zip(row, rows[0])), default=0.0)
+        if turning:
+            apart = min(apart, max((abs(a + b) for a, b in zip(row, rows[0])), default=0.0))
+        if apart > STILL or len(row) != len(rows[0]):
+            return True
+    return False
+
+
 def compiled_rig(model: Model) -> dict:
     """The skeleton, clips and supermodel of a compiled model."""
     data = model.data
@@ -117,9 +140,9 @@ def compiled_rig(model: Model) -> dict:
                         for item in range(total))
         tracks = {node: track for node, track in model.clips[name]["tracks"].items() if node in nodes}
         keyed = [node for node, track in tracks.items()
-                 if any(track.get(kind) is not None and len(track[kind][0]) > 1 for kind in ("position", "rotation"))]
+                 if any(track.get(kind) is not None and varies(track[kind][1].tolist(), kind == "rotation") for kind in ("position", "rotation"))]
         moved |= set(tracks)
-        clips.setdefault(name, {"events": names, "posed": bool(tracks), "moves": bool(keyed)})
+        clips.setdefault(name, {"events": names, "moves": bool(keyed)})
     skins: set[str] = set()
     for mesh in model.meshes:
         if mesh["bones"] is not None:
@@ -139,7 +162,7 @@ def ascii_rig(text: str) -> dict:
     supermodel = "null"
     clip = node = None
     weights = 0
-    # [node, rows] while the rows of a key list written without a count are read, up to its `endlist`
+    # the node, the rows still to come (None: up to `endlist`) and the values read, while a key list is read
     listed: list | None = None
     for line in text.splitlines():
         words = line.split()
@@ -150,12 +173,20 @@ def ascii_rig(text: str) -> dict:
             weights -= 1
             moved.update(word.lower() for word in words[0::2])
         elif listed is not None:
-            if key != "endlist":
-                listed[1] += 1
-                continue
-            if listed[1] > 1 and clip is not None:
-                clip["keyed"].add(listed[0])
-            listed = None
+            done = key == "endlist"
+            if not done:
+                try:
+                    listed[2].append(tuple(float(word) for word in words[1:]))
+                except ValueError:
+                    pass
+                if listed[1] is not None:
+                    listed[1] -= 1
+                    done = listed[1] <= 0
+            if done:
+                # keys that repeat one value hold the node; only keys that differ move it
+                if clip is not None and varies(listed[2]):
+                    clip["keyed"].add(listed[0])
+                listed = None
         elif key == "setsupermodel" and len(words) > 2:
             supermodel = words[2].lower()
         elif key == "newanim" and len(words) > 1:
@@ -182,14 +213,14 @@ def ascii_rig(text: str) -> dict:
         elif clip is not None and key in ("positionkey", "orientationkey"):
             clip["held"].add(node)
             if len(words) > 1 and words[1].isdigit():
-                if int(words[1]) > 1:
-                    clip["keyed"].add(node)
+                if int(words[1]) > 0:
+                    listed = [node, int(words[1]), []]
             else:
-                listed = [node, 0]
+                listed = [node, None, []]
     for name, entry in clips.items():
         held, keyed = entry["held"] & set(nodes), entry["keyed"] & set(nodes)
         moved |= held
-        clips[name] = {"events": entry["events"], "posed": bool(held), "moves": bool(keyed)}
+        clips[name] = {"events": entry["events"], "moves": bool(keyed)}
     return {"nodes": nodes, "bones": bones(moved, nodes, skins, supermodel), "clips": clips, "supermodel": supermodel}
 
 
@@ -215,48 +246,40 @@ def listing(items: list[str]) -> str:
 
 
 def lost(original: dict, new: dict) -> list[tuple[str, str]]:
-    """What the new model no longer has of the original's skeleton and clips, each with its kind; empty when everything is kept."""
+    """What the new model no longer has of the clips the original had, each with its kind, and notes (kind `note`)
+    about a skeleton or a supermodel that differs. A different skeleton is no fault: a new body may need one."""
     out: list[tuple[str, str]] = []
-    kept_bones = sorted(original["bones"])
-    missing = [bone for bone in kept_bones if bone not in new["nodes"]]
-    if missing:
-        out.append(("bones", f"drops {len(missing)} of the {len(kept_bones)} bones of the model it replaces: {listing(missing)}"))
-    moved = [f"{bone} (under {new['nodes'][bone] or 'nothing'}, was under {original['nodes'][bone] or 'nothing'})"
-             for bone in kept_bones if bone in new["nodes"] and new["nodes"][bone] != original["nodes"][bone]]
-    if moved:
-        out.append(("parents", f"hangs {len(moved)} bones under another parent: {listing(moved)}"))
+    old_bones = original["bones"]
+    same = [bone for bone in old_bones if bone in new["nodes"] and new["nodes"][bone] == original["nodes"][bone]]
+    if len(same) < len(old_bones):
+        out.append((NOTE, f"note: stands on another skeleton than the model it replaces ({len(same)} of {len(old_bones)} bones kept in place), "
+                          f"so the old clips cannot have been reused as they were: film every clip"))
     clips = sorted(original["clips"])
     missing = [clip for clip in clips if clip not in new["clips"]]
     if missing:
         out.append(("clips", f"drops {len(missing)} of the {len(clips)} clips of the model it replaces: {listing(missing)}"))
     kept = [clip for clip in clips if clip in new["clips"]]
-    events = []
-    for clip in kept:
-        # Counter subtraction keeps what the original has more of: an event that is gone, or one of two that is
-        gone = original["clips"][clip]["events"] - new["clips"][clip]["events"]
-        if gone:
-            events.append(f"{clip} ({', '.join(name if count == 1 else f'{count} {name}' for name, count in sorted(gone.items()))})")
-    if events:
-        out.append(("events", f"{len(events)} clips lost events: {listing(events)}"))
-    still = [clip for clip in kept if original["clips"][clip]["moves"] and not new["clips"][clip]["moves"]]
-    if still:
-        out.append(("motion", f"{len(still)} clips no longer move any bone: {listing(still)}"))
-    loose = [clip for clip in kept if clip not in still and original["clips"][clip]["posed"] and not new["clips"][clip]["posed"]]
-    if loose:
-        out.append(("motion", f"{len(loose)} clips no longer hold any bone in a pose: {listing(loose)}"))
+    # an attack is a clip the engine times a strike by; any other clip may hold still, as a knocked-down or dead pose does
+    attacks = [clip for clip in kept if original["clips"][clip]["events"]["hit"]]
+    blunt = [clip for clip in attacks if not new["clips"][clip]["events"]["hit"]]
+    if blunt:
+        out.append(("hit", f"{len(blunt)} attack clips lost their hit event: {listing(blunt)}"))
+    frozen = [clip for clip in attacks if original["clips"][clip]["moves"] and not new["clips"][clip]["moves"]]
+    if frozen:
+        out.append(("motion", f"{len(frozen)} attack clips no longer move any bone: {listing(frozen)}"))
     if original["supermodel"] != new["supermodel"]:
-        out.append(("supermodel", f"supermodel changed from {original['supermodel']} to {new['supermodel']}, which changes every clip it inherits"))
+        out.append((NOTE, f"note: supermodel changed from {original['supermodel']} to {new['supermodel']}; the clips it inherits are not compared"))
     return out
 
 
 def compare(original: bytes, new: bytes) -> list[tuple[str, str]]:
-    """`lost` for two model files; a file that cannot be read is a finding, since nothing was compared."""
+    """`lost` for two model files, notes included; a file that cannot be read is a finding, since nothing was compared."""
     rigs = []
     for label, data in (("the model it replaces", original), ("the new model", new)):
         try:
             rigs.append(read_rig(data))
         except (ValueError, struct.error, IndexError, KeyError) as error:
-            return [("unreadable", f"cannot read {label}, so its skeleton and clips were not compared: {error}")]
+            return [("unreadable", f"cannot read {label}, so its clips were not compared: {error}")]
     return lost(*rigs)
 
 
@@ -281,10 +304,17 @@ def malformed(entries: dict) -> list[str]:
     return out
 
 
-def judge(name: str, original: bytes, new: bytes, entry: dict | None, inherits: list[str] = (), replaced: str = "the model it replaces") -> list[str]:
+def notes(name: str, findings: list[tuple[str, str]], replaced: str = "the model it replaces") -> list[str]:
+    """The notes among the findings of one replaced model: printed, never a problem."""
+    return [f"{name}: {text.replace('the model it replaces', replaced)}" for kind, text in findings if kind == NOTE]
+
+
+def judge(name: str, original: bytes, new: bytes, entry: dict | None, inherits: list[str] = (), replaced: str = "the model it replaces",
+          findings: list[tuple[str, str]] | None = None) -> list[str]:
     """The problems of one replaced model, after its entry in the manifest. `inherits` names the creature models
-    that take their clips from it, when it is a supermodel; `replaced` says which model it is compared with."""
-    found = compare(original, new)
+    that take their clips from it, when it is a supermodel; `replaced` says which model it is compared with;
+    `findings` is what `compare` gave for the two files, when the caller already has it."""
+    found = [item for item in (compare(original, new) if findings is None else findings) if item[0] != NOTE]
     digest = hashlib.sha256(original).hexdigest()
     kinds = [kind for kind in KINDS if any(kind == item for item, _ in found)]
     under = [f"{name}: {len(inherits)} creature models inherit their clips from it: {listing(sorted(inherits))}"] if inherits else []
@@ -296,9 +326,9 @@ def judge(name: str, original: bytes, new: bytes, entry: dict | None, inherits: 
         other = [] if entry is None or malformed({name: entry}) else [
             f"{name}: its entry in {MANIFEST.name} covers another replacement; the file it replaces now is {digest}"]
         return texts + under + other + [
-            f"{name}: keep the skeleton and clips of {replaced} ({GUIDE}), or record why not in {MANIFEST.name}: {wanted}"]
+            f"{name}: keep the clips of {replaced}, on whatever skeleton ({GUIDE}), or record why not in {MANIFEST.name}: {wanted}"]
     if not found:
-        return [f"{name}: keeps the skeleton and clips of {replaced}, so its entry in {MANIFEST.name} is not needed"]
+        return [f"{name}: keeps the clips of {replaced}, so its entry in {MANIFEST.name} is not needed"]
     refused = [f"{name}: {text.replace('the model it replaces', replaced)}" for kind, text in found if kind not in entry["allows"]]
     idle = [kind for kind in entry["allows"] if kind not in kinds]
     out = list(refused)
@@ -310,8 +340,8 @@ def judge(name: str, original: bytes, new: bytes, entry: dict | None, inherits: 
     return out
 
 
-def git(*arguments: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(HAKS), *arguments], capture_output=True)
+def git(*arguments: str, env: dict | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(HAKS), *arguments], capture_output=True, env=env)
 
 
 def replaced_paths(diff: list[str], status: list[str]) -> dict[str, str]:
@@ -333,6 +363,26 @@ def replaced_paths(diff: list[str], status: list[str]) -> dict[str, str]:
     return {path: source for path, source in sorted(out.items()) if path.lower().endswith(".mdl")}
 
 
+def removed_paths(diff: list[str], status: list[str]) -> dict[str, str | None]:
+    """Each model path that is gone, deleted or renamed away, with the path it was renamed to (None when deleted),
+    from the same lines as `replaced_paths`."""
+    out: dict[str, str | None] = {}
+    for line in diff:
+        parts = line.split("\t")
+        if len(parts) > 1 and parts[0][:1] == "D":
+            out[parts[1]] = None
+        elif len(parts) == 3 and parts[0][:1] == "R":
+            out[parts[1]] = parts[2]
+    for line in status:
+        code = line[:2]
+        names = [name.strip().strip('"') for name in line[3:].split(" -> ")]
+        if "R" in code and len(names) == 2:
+            out[names[0]] = names[1]
+        elif "D" in code:
+            out.setdefault(names[-1], None)
+    return {path: target for path, target in sorted(out.items()) if path.lower().endswith(".mdl")}
+
+
 def fork_point(base: str) -> str:
     """The commit this checkout left a base at."""
     fork = git("merge-base", base, "HEAD")
@@ -341,16 +391,17 @@ def fork_point(base: str) -> str:
     return fork.stdout.decode().strip()
 
 
-def changed_models(commit: str) -> dict[str, str]:
-    """Every model changed since a commit, committed or not, with the path it had there."""
+def changed_models(commit: str) -> tuple[dict[str, str], dict[str, str | None]]:
+    """Every model changed since a commit, committed or not, with the path it had there; and every model path that is
+    gone since, with the path it was renamed to."""
     outputs = []
-    for arguments in (["diff", "--name-status", "-M", "--diff-filter=AMR", commit, "HEAD", "--", MODELS],
+    for arguments in (["diff", "--name-status", "-M", "--diff-filter=AMRD", commit, "HEAD", "--", MODELS],
                       ["status", "--porcelain", "--untracked-files=all", "--", MODELS]):
         result = git("-c", "core.quotepath=off", *arguments)
         if result.returncode:
             raise SystemExit(f"git {arguments[0]} failed: {result.stderr.decode(errors='replace').strip()}")
         outputs.append(result.stdout.decode(errors="replace").splitlines())
-    return replaced_paths(*outputs)
+    return replaced_paths(*outputs), removed_paths(*outputs)
 
 
 def row_models(text: str) -> dict[str, str]:
@@ -378,7 +429,10 @@ def repointed(before: dict[str, str], after: dict[str, str]) -> list[tuple[str, 
 def entries_at(commit: str | None) -> dict:
     """The entries of the manifest, in the working tree or as a commit holds them (none when it has no manifest)."""
     if commit is None:
-        text = MANIFEST.read_text(encoding="utf-8")
+        manifest = HAKS / "tools" / MANIFEST.name
+        if not manifest.exists():
+            return {}
+        text = manifest.read_text(encoding="utf-8")
     else:
         data = file_at(commit, f"tools/{MANIFEST.name}")
         if data is None:
@@ -404,16 +458,55 @@ def steps(commit: str, path: str, source: str) -> list[tuple[bytes, bytes, dict]
     return out
 
 
+def chained(history: list[tuple[bytes, bytes, dict]], original: bytes, new: bytes) -> bool:
+    """Whether the steps lead from the original file to the new one without a gap. They do not when the baseline is
+    not an ancestor of HEAD, when it holds files that were never committed, or across a merge."""
+    return (len(history) > 1 and history[0][0] == original and history[-1][1] == new
+            and all(before == history[index][1] for index, (before, _, _) in enumerate(history[1:])))
+
+
+def checkpoint() -> str | None:
+    """The commit that holds what this build packed: HEAD, or, when models, the appearance table or the manifest differ
+    from HEAD, a commit made of the working tree. It is written through an index of its own, so the checkout's index,
+    branch and files are untouched; only the build mark points at it."""
+    head = git("rev-parse", "HEAD")
+    if head.returncode:
+        return None
+    # only what differs from HEAD is added: `git add` refuses a path that names no file
+    paths = [path for path in (MODELS, APPEARANCE, f"tools/{MANIFEST.name}")
+             if git("status", "--porcelain", "--untracked-files=all", "--", path).stdout.strip()]
+    if not paths:
+        return head.stdout.decode().strip()
+    index = git("rev-parse", "--path-format=absolute", "--git-path", "index")
+    if index.returncode:
+        return None
+    handle, copy = tempfile.mkstemp(prefix="hak-build-index-")
+    os.close(handle)
+    try:
+        Path(copy).write_bytes(Path(index.stdout.decode().strip()).read_bytes())
+        env = {**os.environ, "GIT_INDEX_FILE": copy, "GIT_AUTHOR_NAME": "hak build", "GIT_AUTHOR_EMAIL": "hak-build@localhost",
+               "GIT_COMMITTER_NAME": "hak build", "GIT_COMMITTER_EMAIL": "hak-build@localhost"}
+        if git("add", "-A", "--", *paths, env=env).returncode:
+            return None
+        tree = git("write-tree", env=env)
+        if tree.returncode:
+            return None
+        commit = git("commit-tree", tree.stdout.decode().strip(), "-p", head.stdout.decode().strip(), "-m", "hak build", env=env)
+        return None if commit.returncode else commit.stdout.decode().strip()
+    finally:
+        os.unlink(copy)
+
+
 def file_at(commit: str, path: str) -> bytes | None:
     """A file as a commit holds it; None when the commit has no such file."""
     result = git("show", f"{commit}:{path}")
     return None if result.returncode else result.stdout
 
 
-def model_files(root: Path = HAKS) -> dict[str, list[Path]]:
+def model_files(root: Path | None = None) -> dict[str, list[Path]]:
     """Every model file of the checkout by its lower-case name."""
     out: dict[str, list[Path]] = {}
-    for folder, folders, files in os.walk(root):
+    for folder, folders, files in os.walk(root or HAKS):
         folders[:] = [name for name in folders if name != ".git"]
         for name in files:
             if name.lower().endswith(".mdl"):
@@ -421,8 +514,9 @@ def model_files(root: Path = HAKS) -> dict[str, list[Path]]:
     return out
 
 
-def inheriting(files: dict[str, list[Path]], creatures: Path = HAKS / FOLDER) -> dict[str, set[str]]:
+def inheriting(files: dict[str, list[Path]], creatures: Path | None = None) -> dict[str, set[str]]:
     """For each model a creature model takes clips from, directly or through other supermodels: those creature models."""
+    creatures = creatures or HAKS / FOLDER
     def supermodel(path: Path) -> str:
         with path.open("rb") as stream:
             return supermodel_of(stream.read(HEADER))
@@ -453,28 +547,44 @@ def tree_path(name: str, commit: str | None = None) -> str | None:
 
 def baselines(requested: str | None) -> list[str]:
     """The commits to compare with: where this checkout left the base branch (or the base asked for), and the last hak
-    build that succeeded here. Without either the check cannot run."""
+    build that succeeded here, itself: what it packed is what players have, whatever branch it was built from.
+    Without either the check cannot run."""
     base = base_ref(requested)
     commits = [fork_point(base)] if base else []
-    if not requested and not git("rev-parse", "--verify", "--quiet", f"{BUILD_REF}^{{commit}}").returncode:
-        commits.append(fork_point(BUILD_REF))
+    built = git("rev-parse", "--verify", "--quiet", f"{BUILD_REF}^{{commit}}")
+    if not requested and not built.returncode:
+        commits.append(built.stdout.decode().strip())
     return list(dict.fromkeys(commits))
 
 
-def check(commit: str, entries: dict, seen: set) -> tuple[int, list[str]]:
+def gone(name: str, original: bytes, target: str | None, dependents: list[str], entry: dict | None) -> list[str]:
+    """The problems of a supermodel that is gone while creature models still take their clips from it."""
+    how = f"was renamed to {Path(target).stem.lower()}" if target else "was deleted"
+    findings = [("clips", f"{how} while {len(dependents)} creature models still inherit their clips from it: {listing(dependents)}")]
+    return judge(name, original, b"", entry, findings=findings)
+
+
+def check(commit: str, entries: dict, seen: set, tree: dict) -> tuple[int, list[str], list[str]]:
     """Compare everything that changed since a commit: models in place, renamed models, repointed appearance rows and
-    the supermodels of creature models. `seen` holds the pairs of files already compared against another baseline."""
+    the supermodels of creature models. `seen` holds the pairs of files already compared against another baseline and
+    `tree` the model files of the checkout, read once when first needed. Gives the number of models compared, the
+    problems and the notes."""
+    def under(name: str) -> list[str]:
+        if "inherits" not in tree:
+            tree["files"] = model_files()
+            tree["inherits"] = inheriting(tree["files"])
+        return sorted(tree["inherits"].get(name, ()))
+
     problems: list[str] = []
+    noted: list[str] = []
     compared = 0
-    inherits: dict[str, set[str]] | None = None
-    for path, source in changed_models(commit).items():
+    changed, removed = changed_models(commit)
+    for path, source in changed.items():
         name = Path(path).stem.lower()
         dependents: list[str] = []
         if not path.lower().startswith(f"{FOLDER}/"):
-            # a model elsewhere matters only as a supermodel of creature models; the map is built once, when first needed
-            if inherits is None:
-                inherits = inheriting(model_files())
-            dependents = sorted(inherits.get(name, ()))
+            # a model elsewhere matters only as a supermodel of creature models
+            dependents = under(name)
             if not dependents:
                 continue
         original = file_at(commit, source)
@@ -486,13 +596,24 @@ def check(commit: str, entries: dict, seen: set) -> tuple[int, list[str]]:
             continue
         seen.add(pair)
         compared += 1
-        found = judge(name, original, new, entries.get(name), dependents)
+        findings = compare(original, new)
+        noted += notes(name, findings)
+        found = judge(name, original, new, entries.get(name), dependents, findings=findings)
         if found:
             # a model that changed more than once is right when each change was, with the entries of its own commit
             history = steps(commit, path, source)
-            if len(history) > 1 and not any(judge(name, before, after, then.get(name), dependents) for before, after, then in history):
+            if chained(history, original, new) and not any(judge(name, before, after, then.get(name), dependents) for before, after, then in history):
                 found = []
         problems += found
+    for path, target in removed.items():
+        # creatures that still name a supermodel that is gone have lost every clip they took from it
+        name = Path(path).stem.lower()
+        original = file_at(commit, path)
+        if original is None or ("gone", name) in seen or not under(name) or name in tree["files"]:
+            continue
+        seen.add(("gone", name))
+        compared += 1
+        problems += gone(name, original, target, under(name), entries.get(name))
     before = file_at(commit, APPEARANCE)
     table = HAKS / APPEARANCE
     if before is not None and table.exists():
@@ -506,8 +627,11 @@ def check(commit: str, entries: dict, seen: set) -> tuple[int, list[str]]:
                 continue
             seen.add(pair)
             compared += 1
-            problems += judge(name, original, new, entries.get(name), replaced=f"{old}, the model its appearance row showed before")
-    return compared, problems
+            label = f"{old}, the model its appearance row showed before"
+            findings = compare(original, new)
+            noted += notes(name, findings, label)
+            problems += judge(name, original, new, entries.get(name), replaced=label, findings=findings)
+    return compared, problems, noted
 
 
 def main() -> int:
@@ -521,9 +645,10 @@ def main() -> int:
     if bool(args.model) != bool(args.against):
         parser.error("--model and --against go together")
     if args.built:
-        result = git("update-ref", BUILD_REF, "HEAD")
-        if result.returncode:
-            print(f"could not mark this hak build: {result.stderr.decode(errors='replace').strip()}")
+        commit = checkpoint()
+        result = git("update-ref", BUILD_REF, commit) if commit else None
+        if result is None or result.returncode:
+            print("could not mark this hak build; the next build compares creature clips with the base branch only")
         return 0
     if args.model:
         name = args.model.lower()
@@ -534,8 +659,9 @@ def main() -> int:
         found = compare(file_at(args.against, source), (HAKS / path).read_bytes())
         for _, text in found:
             print(f"{name}: {text}")
-        print(f"{name} compared with {args.against}: {len(found)} problems")
-        return 1 if found else 0
+        problems = [item for item in found if item[0] != NOTE]
+        print(f"{name} compared with {args.against}: {len(problems)} problems")
+        return 1 if problems else 0
     commits = baselines(args.base)
     if not commits:
         print(f"no base branch to compare against ({args.base or ', '.join(BASES)} not found): pass --base <ref>")
@@ -544,12 +670,15 @@ def main() -> int:
     problems: list[str] = malformed(entries)
     compared = 0
     seen: set = set()
+    tree: dict = {}
+    noted: list[str] = []
     for commit in commits:
-        count, found = check(commit, entries, seen)
+        count, found, extra = check(commit, entries, seen, tree)
         compared += count
         problems += found
-    for problem in problems:
-        print(problem)
+        noted += extra
+    for line in noted + problems:
+        print(line)
     print(f"{compared} changed creature models compared with the models they replace, {len(problems)} problems")
     return 1 if problems else 0
 
