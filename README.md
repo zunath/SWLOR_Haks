@@ -148,6 +148,16 @@ its poses are far from the ready stance (`snap`): a shuffle must not be a
 gallop stride. A model without ready loops is compared with its pause loop;
 with neither, its steps fail.
 
+A creature of model type F also carries a holding layer while it holds
+something: `plpause1` (polearm, two-handed or double weapon), `xbowr` (rifle),
+`torchl` (torch), and `walk_`/`run_` `swordr`, `swordl`, `shieldl` or `bowl`
+while it moves (`sw_nohold` stands in for `plpause1` during named playback).
+The client plays the layer over every other clip, the walk and run included,
+and it overrides every node the layer keys. The check fails such a model when a
+holding layer keys a foot or a node between a foot and the hips (`hold`): the
+legs freeze and the creature glides along in its idle pose, as the Kwi did. Key
+only the arm that holds, as the stock `a_ba` layers do.
+
 - `dragging`: bones whose skin rests on the ground without being a foot (a tail
   tip, a belly), with the reason.
 - `no_feet`: the reason a creature has no feet (a snake, a slug); only its sink
