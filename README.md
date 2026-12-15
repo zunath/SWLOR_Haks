@@ -176,33 +176,51 @@ python -B tools/CheckCreatureRigKept.py
 python -B -m unittest discover -s tools -p TestCreatureRigKept.py
 ```
 
-The check fails when the new model:
+The check fails when the new model does any of these. The name in brackets is
+the kind of change, used in the entry described below:
 
-- drops a bone, or hangs one under another parent;
-- drops a clip, or a clip loses an event (`hit`, `snd_footstep`) or no longer
-  moves any bone;
-- changes its supermodel, which changes every clip the model inherits.
+- drops a bone (`bones`), or hangs one under another parent (`parents`);
+- drops a clip (`clips`);
+- loses a clip event such as `hit` or `snd_footstep` (`events`); events are
+  counted, so two `hit` events cut to one is a loss;
+- leaves a clip that moved bones moving none, or a clip that held bones in a
+  pose holding none (`motion`); a single key or a fixed value holds a bone
+  without moving it;
+- changes its supermodel, which changes every clip the model inherits
+  (`supermodel`);
+- cannot be read, so nothing was compared (`unreadable`).
 
-A bone is a node that a clip moves or a skin is weighted to, and every node
-above one. Mesh nodes that are not bones may be renamed, added or removed, and
-bones and clips may be added. On a model with a supermodel every node except a
-skin mesh counts as a bone, because the inherited clips drive nodes by name.
-Compiled and ASCII models are both read. A new model has nothing to be compared
-with and passes.
+A bone is a node that a clip moves or holds, or that a skin is weighted to, and
+every node above one. Mesh nodes that are not bones may be renamed, added or
+removed, and bones and clips may be added. On a model with a supermodel every
+node except a skin mesh counts as a bone, because the inherited clips drive
+nodes by name. Compiled and ASCII models are both read. A new model has nothing
+to be compared with and passes; a renamed model is compared with the file it
+was renamed from.
+
+A model in another folder is compared the same way when a creature model
+inherits its clips from it, directly or through other supermodels
+(`sw_pt_root/pme0.mdl` for `c_lizardman01`, `jedi_anim` for the saber users):
+changing that file changes every creature under it, and the check names them.
 
 When the skeleton or the clips cannot be kept (the original skeleton is being
-restored over a bad replacement, the owner approved a new rig), record why in
+restored over a bad replacement, the owner approved a new rig, a re-authored
+strike has one impact where the old one had two), record why in
 `tools/CreatureRigChanges.json`. The failing check prints the entry to add:
 
 ```json
-"c_name": {"replaces": "<sha256 of the replaced file>", "reason": "why the rig changed"}
+"c_name": {"replaces": "<sha256 of the replaced file>", "allows": ["events"], "reason": "why it changed"}
 ```
 
 `replaces` ties the entry to that one replacement, so it does not excuse a
-later one. An entry for a model that keeps its rig fails the check.
+later one. `allows` lists the kinds of change the reason covers, so an entry
+for a lost sound event does not excuse a dropped skeleton. A kind that is
+allowed and not needed fails, and so does an entry for a changed model that
+keeps everything.
 
 For a creature whose original skeleton sits further back in the history,
-compare the working model with any older commit:
+compare the working model with any older commit (the file name's case does not
+matter):
 
 ```powershell
 python -B tools/CheckCreatureRigKept.py --model c_name --against <commit>
