@@ -51,6 +51,15 @@ Any other model must have a foot the check can find on the ground in its rest po
 A creature whose appearance.2da row has model type F plays the humanoid clips (pause1, 1hslashl, dodges and
 the rest) instead of the creature clips, so those are the ones measured for it.
 
+Such a creature also carries a holding layer while it holds something: plpause1 for a polearm, two-handed or double
+weapon, xbowr for a rifle, torchl for a torch, and walk_/run_ swordr, swordl, shieldl or bowl while it moves with a
+sword, shield or bow (sw_nohold stands in for plpause1 during named playback). The client plays the layer over every
+other clip, the walk and run included, and it overrides every node the layer keys. So for these models:
+
+  hold   a holding layer keys a foot (a bone that carries skin touching the ground at rest) or a node between a foot
+         and the node all the feet hang from (a shin, a thigh): the legs freeze while the creature glides along. A
+         layer keys the arm that holds, like the stock a_ba layers do
+
 The manifest stores the SHA-256 of each model as it was last measured clean (the model file, followed by the
 entry's "allow", "dragging" and "no_feet" settings when it has any), and the number of the rules it was measured
 under (RULES below). A model that still has that hash is not measured again; a model whose file or settings
@@ -95,12 +104,15 @@ HUMANOID_STANDING = (("pause1", "pause2", "plpause1", "taunt", "conjure1", "conj
 HUMANOID_ATTACK = (tuple(f"{hold}{strike}" for hold in HOLDS for strike in ("closeh", "closel", "reach", "slashl", "slashr", "slasho", "stab"))
                    + ("nwkickl", "nwkickr", "nwkicks"))
 HUMANOID_IDLE = ("pause1", "pause2", "plpause1") + tuple(f"{hold}ready{side}" for hold in HOLDS for side in "rl")
+# Layers the client keeps on a creature of model type F while it holds something, over every other clip.
+HOLD_LAYERS = (("plpause1", "xbowr", "torchl", "sw_nohold")
+               + tuple(f"{move}_{hold}" for move in ("walk", "run") for hold in ("swordr", "swordl", "shieldl", "bowl")))
 APPEARANCE = HAKS / "sw_2da" / "appearance.2da"
 FRAMES_PER_SECOND = 30
 # A clip too short to give this many frames is posed at its own keys as well, so a move between two frames is seen.
 SHORT_CLIP_FRAMES = 5
 # Raise this when the measured clips or the limits change: every listed model is then measured again.
-RULES = 10
+RULES = 11
 
 
 def limits(height: float, length: float) -> dict[str, float]:
@@ -533,6 +545,45 @@ def faults(name: str, results: dict[str, dict[str, float]], allow: dict[str, dic
     return out
 
 
+def leg_nodes(parents: dict[str, str | None], feet: set[str]) -> set[str]:
+    """The feet and every node between a foot and the node all the feet hang from (that node itself excluded)."""
+    def chain(node: str) -> list[str]:
+        out = []
+        while node is not None:
+            out.append(node)
+            node = parents.get(node)
+        return out
+    chains = [chain(foot) for foot in feet if foot in parents]
+    if not chains:
+        return set()
+    shared = set.intersection(*(set(path) for path in chains))
+    return {node for path in chains for node in path if node not in shared}
+
+
+def foot_bones(model: Model, dragging: frozenset[str]) -> set[str]:
+    """The bones that carry the skin a creature stands on in its rest pose."""
+    if dragging == EVERY_BONE:
+        return set()
+    if not hasattr(model, "owners"):
+        model.skin()
+    rest = model.pose(None, 0.0)
+    ground = float(rest[:, 2].min())
+    height = float(rest[:, 2].max() - ground)
+    length = float(max(np.ptp(rest[:, 0]), np.ptp(rest[:, 1])))
+    return {model.owners[index] for patch in contact_patches(rest, ground, height, length) for index in patch} - dragging
+
+
+def held_legs(name: str, keyed: dict[str, set[str]], legs: set[str]) -> list[str]:
+    """A holding layer that keys a leg freezes it under every other clip, the walk and run included."""
+    out = []
+    for clip in HOLD_LAYERS:
+        frozen = sorted(keyed.get(clip, set()) & legs)
+        if frozen:
+            out.append(f"{name} {clip}: the holding layer keys {', '.join(frozen)}, which the feet hang from, so the legs "
+                       f"freeze while the creature walks and runs; key only the holding arm")
+    return out
+
+
 def footless(name: str, results: dict[str, dict[str, float]], dragging: frozenset[str]) -> list[str]:
     """A model that is not declared footless must have a foot the check can find, or its hover, lift and slide are never measured."""
     if dragging == EVERY_BONE or not results or any(result.get("patches") for result in results.values()):
@@ -633,7 +684,8 @@ def main() -> int:
             continue
         found: list[str] = []
         dragging = dragging_bones(name, entry, found)
-        results = measure(Model(data), clips, dragging)
+        model = Model(data)
+        results = measure(model, clips, dragging)
         if not results:
             found.append(f"{name}: has none of the {clip_set} clips to measure")
         found += footless(name, results, dragging)
@@ -644,6 +696,10 @@ def main() -> int:
                 print(f"{name:18s} {clip:11s} hover {result['hover'] * 100:6.1f} cm  lift {result.get('lift', 0.0) * 100:6.1f} cm  slide {result['slide'] * 100:6.1f} cm  sink {result['sink'] * 100:6.1f} cm"
                       f"  flash {result.get('flash', 0.0) * 100:6.1f} cm  burst {result.get('burst', 0.0) * 100:6.1f} cm  cut {result.get('cut', 0.0) * 100:6.1f} cm{snap}")
         found += faults(name, results, entry.get("allow", {}))
+        if clip_set == "humanoid":
+            parents = {node: info["parent"] for node, info in model.nodes.items()}
+            keyed = {clip: set(model.clips[clip]["tracks"]) for clip in HOLD_LAYERS if clip in model.clips}
+            found += held_legs(name, keyed, leg_nodes(parents, foot_bones(model, dragging)))
         if not found and name in listed and not current:
             if args.record:
                 entry["sha256"] = digest
