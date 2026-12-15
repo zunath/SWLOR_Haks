@@ -419,6 +419,62 @@ class ClipSetTests(unittest.TestCase):
             self.assertEqual(entry.get("clip_set", "creature"), ground.clips_for(name, humanoid)[0], name)
 
 
+class HoldLayerTests(unittest.TestCase):
+    """The Kwi slid along in their idle pose: every holding layer keyed the whole body, and the client plays a
+    holding layer over the walk and run."""
+
+    HIERARCHY = {"model": None, "rootdummy": "model", "pelvis": "rootdummy", "spine": "pelvis", "head": "spine",
+                 "rarm": "spine", "rhand": "rarm", "larm": "spine", "lthigh": "pelvis", "lshin": "lthigh",
+                 "lfoot": "lshin", "rthigh": "pelvis", "rshin": "rthigh", "rfoot": "rshin"}
+    FLAT = {"model": None, "rootdummy": "model", "chest": "rootdummy", "rarm": "rootdummy", "lfoot": "rootdummy",
+            "rfoot": "rootdummy", "lshin": "rootdummy"}
+
+    def test_the_legs_of_a_jointed_rig_run_from_each_foot_to_the_hips(self):
+        legs = ground.leg_nodes(self.HIERARCHY, {"lfoot", "rfoot"})
+        self.assertEqual(legs, {"lthigh", "lshin", "lfoot", "rthigh", "rshin", "rfoot"})
+
+    def test_the_legs_of_a_flat_rig_are_its_feet(self):
+        self.assertEqual(ground.leg_nodes(self.FLAT, {"lfoot", "rfoot"}), {"lfoot", "rfoot"})
+
+    def test_a_model_without_feet_has_no_legs(self):
+        self.assertEqual(ground.leg_nodes(self.HIERARCHY, set()), set())
+
+    def test_a_layer_that_keys_a_leg_fails(self):
+        legs = ground.leg_nodes(self.HIERARCHY, {"lfoot", "rfoot"})
+        found = ground.held_legs("kwi", {"plpause1": {"rarm", "rshin"}, "walk_swordr": {"pelvis", "lfoot"}}, legs)
+        self.assertEqual(len(found), 2)
+        self.assertIn("kwi plpause1", found[0])
+        self.assertIn("rshin", found[0])
+        self.assertIn("lfoot", found[1])
+
+    def test_a_layer_that_keys_the_holding_arm_passes(self):
+        legs = ground.leg_nodes(self.HIERARCHY, {"lfoot", "rfoot"})
+        keyed = {"plpause1": {"rarm", "rhand", "larm"}, "walk_swordr": {"rarm", "rhand"}, "sw_nohold": set()}
+        self.assertEqual(ground.held_legs("kwi", keyed, legs), [])
+
+    def test_clips_that_are_not_layers_may_key_the_legs(self):
+        legs = ground.leg_nodes(self.HIERARCHY, {"lfoot", "rfoot"})
+        self.assertEqual(ground.held_legs("kwi", {"walk": legs, "pause1": legs}, legs), [])
+
+    def test_the_layers_the_client_keeps_are_checked(self):
+        for clip in ("plpause1", "xbowr", "torchl", "sw_nohold", "walk_swordr", "walk_swordl", "walk_shieldl",
+                     "walk_bowl", "run_swordr", "run_swordl", "run_shieldl", "run_bowl"):
+            self.assertIn(clip, ground.HOLD_LAYERS)
+
+    def test_the_listed_humanoid_creatures_keep_their_legs_out_of_their_layers(self):
+        manifest = json.loads(ground.MANIFEST.read_text(encoding="utf-8"))
+        humanoid = [name for name, entry in manifest["models"].items() if entry.get("clip_set") == "humanoid"]
+        self.assertIn("c_sahuagin_l", humanoid)
+        for name in humanoid:
+            model = ground.Model((ground.CREATURES / f"{name}.mdl").read_bytes())
+            parents = {node: info["parent"] for node, info in model.nodes.items()}
+            legs = ground.leg_nodes(parents, ground.foot_bones(model, frozenset()))
+            self.assertTrue(legs, name)
+            keyed = {clip: set(model.clips[clip]["tracks"]) for clip in ground.HOLD_LAYERS if clip in model.clips}
+            self.assertTrue(keyed, name)
+            self.assertEqual(ground.held_legs(name, keyed, legs), [], name)
+
+
 class ChangedModelRuleTests(unittest.TestCase):
     def test_the_requested_base_is_used_when_it_exists(self):
         self.assertEqual(ground.base_ref("release", lambda ref: ref == "release"), "release")
