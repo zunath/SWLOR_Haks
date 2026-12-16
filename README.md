@@ -99,6 +99,79 @@ may differ from the real mobile one, which a desktop install does not contain.
 cannot compile. After a client update, update `BUILD_VERSION` and
 `BUILD_REVISION` in the script.
 
+## Creature ground contact
+
+A creature whose feet bob, slide or leave the ground while it stands or strikes
+reads as floating in the client. Every animated creature model that is new,
+changed, renamed or copied against `origin/master` must be listed in
+`tools/CreatureGroundContact.json`, and its compiled model must pass. The check
+fails when it finds no base branch to compare against (`--base <ref>` names
+one; `--no-changed` skips that rule on purpose):
+
+```powershell
+python -B tools/CheckCreatureGroundContact.py
+python -B -m unittest discover -s tools -p TestCreatureGroundContact.py
+```
+
+The check poses the model through its standing, reaction (flinch, dodge, spasm)
+and attack clips (the humanoid ones when its `appearance.2da` row has model
+type F) and fails when every foot is off the ground at once, a planted foot
+slides, or the body sinks into the ground. `--model <name>` prints every clip
+of one model.
+
+Planted feet are not enough: a move that is over within a few frames reads as
+a glitch. Every measured clip also fails when a pose leaves the motion and is
+back on the next key (`flash`, a one-frame pop, often left by a per-frame foot
+lock) or within two keys either side (`burst`, a rear-up, lunge or dodge that
+is out and back inside a tenth of a second). Clips are posed at 30 frames a
+second; a clip too short to give five frames is posed at its own keys as well,
+so a stub clip that leaves its pose and returns inside one frame still fails.
+
+Standing by (the idle clips and the ready loops) is held tighter: it also fails
+when the front feet or the rear feet are all off the ground while the other end
+stands (`lift`). A rear-up belongs in a strike or a taunt; in an idle it reads
+as the front of the creature floating. One pawing hoof is not a lift.
+
+The client does not blend into a strike: it shows the first pose of the attack
+clip on the next frame, and the ready stance again right after the last. An
+attack clip therefore fails when its first or last pose is away from the
+nearest pose of the ready loops by more than 3% of the creature's size (`cut`);
+a humanoid attack clip is compared with the ready loops of its own hold. A model
+without ready loops is compared with its pause loops; with neither, its attack
+clips fail.
+
+The combat steps (`ccwalkf`, `ccwalkb`, `ccwalkl`, `ccwalkr`), which play when
+a creature shifts its position in a fight, are measured too. Feet may travel in
+a step, but it fails when the body (less any `dragging` part) leaves the ground
+or dips below it, or when
+its poses are far from the ready stance (`snap`): a shuffle must not be a
+gallop stride. A model without ready loops is compared with its pause loop;
+with neither, its steps fail.
+
+A creature of model type F also carries a holding layer while it holds
+something: `plpause1` (polearm, two-handed or double weapon), `xbowr` (rifle),
+`torchl` (torch), and `walk_`/`run_` `swordr`, `swordl`, `shieldl` or `bowl`
+while it moves (`sw_nohold` stands in for `plpause1` during named playback).
+The client plays the layer over every other clip, the walk and run included,
+and it overrides every node the layer keys. The check fails such a model when a
+holding layer keys a foot or a node between a foot and the hips (`hold`): the
+legs freeze and the creature glides along in its idle pose, as the Kwi did. Key
+only the arm that holds, as the stock `a_ba` layers do.
+
+- `dragging`: bones whose skin rests on the ground without being a foot (a tail
+  tip, a belly), with the reason.
+- `no_feet`: the reason a creature has no feet (a snake, a slug); only its sink
+  is measured. Any other model fails when the check finds no foot on the ground
+  in its rest pose.
+- `allow`: a clip that cannot meet a limit, with the value it may reach and the
+  reason. An allowance that is no longer needed fails the check.
+
+Compile the model and fit its pick bounds first, then store the hash of each
+clean model with `--record`. The stored hash covers the model file and the
+entry's `allow`, `dragging` and `no_feet` settings, so changing any of them
+measures the model again. `BuildHaks.cmd` runs the check, so a HAK build
+stops on a floating creature.
+
 ## Model compiler
 
 Use CleanModels CLI v4.4.2 bundled with [cleanmodels-qt v1.1.7](https://github.com/plenarius/cleanmodels-qt/releases/tag/v1.1.7).
