@@ -117,6 +117,43 @@ def check_metal_finish(test,game_data,shader_root):
     print(f'Scoped finish: {checks} GPU state checks passed; all 8 nonmetal layers unchanged, palette/RGB coverage retained, missing-control negatives failed as expected.')
 
 
+def check_head_opacity(test, game_data):
+    """Opaque texture coverage still follows the engine's whole-character fade."""
+    root = head.ROOT / 'sw_shader'
+    include = (root / 'inc_hd_tint.shd').read_text()
+    standard = ADAPTER + tint.stock_material(game_data) + tint.STANDARD
+    clear = test.gl.function('glClear', None, ct.c_uint)
+    clear_color = test.gl.function('glClearColor', None, ct.c_float, ct.c_float, ct.c_float, ct.c_float)
+    clear_color(0, 0, 0, 0)
+    checks = 0
+    for profile in head.PROFILES:
+        wrapper = (root / (profile + '.shd')).read_text()
+        source = wrapper.replace('#include "inc_standard"', standard).replace('#include "inc_hd_tint"', include)
+        program = test.program('#version 120\n' + source)
+        try:
+            # A texel exactly on the cutoff has half coverage with a soft mask.
+            test.sample(program, 1, 1, extra_textures={6: (0.5, 0, 0, 1)})
+            test.scalar(test.location(program, b'alphaCutoff'), 0.5)
+            for mask, opaque, coverage in ((0, 1, 1), (1, 1, 1), (3, 0, 0.5), (3, 1, 1)):
+                test.scalar(test.location(program, b'maskMode'), mask)
+                test.scalar(test.location(program, b'forceOpaque'), opaque)
+                for fade in (1, 0.4, 0):
+                    test.vector(test.location(program, b'materialFrontDiffuse'), 1, 1, 1, fade)
+                    clear(0x4000)  # A fully faded, masked fragment can be discarded.
+                    test.begin(0x0007)
+                    for point in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                        test.vertex(*point)
+                    test.end()
+                    pixel = (ct.c_float * 4)()
+                    test.read(4, 4, 1, 1, 0x1908, 0x1406, pixel)
+                    tint.near((pixel[3],), (coverage * fade,),
+                              f'{profile} mask={mask} forceOpaque={opaque} fade={fade}')
+                    checks += 1
+        finally:
+            test.delete_program(program)
+    print(f'Head opacity: {checks} GPU checks passed across opaque, cutout and soft-mask materials.')
+
+
 def check_skin_detail_gain(test, game_data):
     """The Trandoshan gain covers both palette skin and fixed diffuse details."""
     root = head.ROOT / 'sw_shader'
@@ -580,6 +617,7 @@ def main():
         test = tint.MaterialTest(gl)
         check_reflectance_state(test, args.game_data)
         check_metal_finish(test, args.game_data, head.ROOT / 'sw_shader')
+        check_head_opacity(test, args.game_data)
         check_skin_detail_gain(test, args.game_data)
         check_head_coatings(test, args.game_data)
         check_native_head_reuse(test, args.game_data)

@@ -580,7 +580,7 @@ void RenderHeadTint()
         }
         else if (coverage<alphaCutoff) discard;
     }
-    if (forceOpaque>0.5) outputAlpha = 1.0;
+    if (forceOpaque>0.5) outputAlpha = materialFrontDiffuse.a;
     float glowLayer = layer;
     if (glowLayerFromMask>0.5)
         glowLayer = HeadTintLayer(texUnit9,uv,size);
