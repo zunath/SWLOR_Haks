@@ -1,5 +1,6 @@
 """Racial part refits must pick the native palette donor and tolerate later tint rebinding."""
 import hashlib
+import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -36,6 +37,18 @@ class DonorTests(unittest.TestCase):
 
 
 class CheckTests(unittest.TestCase):
+    def test_check_rejects_apply_only_filter(self):
+        for target in ('pfd0_chest096', 'pfd0_belt096'):
+            with (
+                self.subTest(target=target),
+                patch('sys.argv', ['variants', '--check', '--only', target]),
+                patch('sys.stderr', new_callable=io.StringIO) as stderr,
+            ):
+                with self.assertRaises(SystemExit) as error:
+                    variants.main()
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn('--only requires --apply', stderr.getvalue())
+
     def test_authored_fit_and_donor_must_match_before_regeneration(self):
         target, donor = 'pmd0_chest096', 'pmh0_chest096'
         with tempfile.TemporaryDirectory() as temp:

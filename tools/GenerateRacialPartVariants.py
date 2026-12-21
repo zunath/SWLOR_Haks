@@ -511,6 +511,8 @@ def main():
     parser.add_argument("--game-data", type=Path, help="NWN data directory for stock donors and skeletons")
     parser.add_argument("--only", action="append", default=[], help="limit to these targets (apply only)")
     args = parser.parse_args()
+    if args.check and args.only:
+        parser.error("--only requires --apply because --check validates all racial part variants")
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     resources = Resources(args.game_data)
     for target in manifest["targets"]:
