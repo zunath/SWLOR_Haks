@@ -486,6 +486,23 @@ def plan(manifest: dict, resources: Resources) -> dict[str, str]:
     return targets
 
 
+def check_authored(manifest: dict, resources: Resources) -> None:
+    """Check hand-fitted variants and their native palette donors before either mode runs."""
+    authored = manifest["authored"]
+    overlap = authored.keys() & (set(manifest["targets"]) | manifest["outputs"].keys())
+    if overlap:
+        raise ValueError(f"Authored models also listed for regeneration: {sorted(overlap)}")
+    for target, record in authored.items():
+        path = output_path(target)
+        if resources.active.get(target) != path or not path.is_file():
+            raise ValueError(f"{target}: authored model missing from {path}")
+        if hashlib.sha256(path.read_bytes()).hexdigest() != record["sha256"]:
+            raise ValueError(f"{target}: authored model changed; review fit and checksum")
+        donor = donor_for(target, resources)
+        if not donor or donor != record["donor"] or hashlib.sha256(resources.load(donor)).hexdigest() != record["donorSha256"]:
+            raise ValueError(f"{target}: authored donor changed; review fit against {donor}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -494,10 +511,15 @@ def main():
     parser.add_argument("--game-data", type=Path, help="NWN data directory for stock donors and skeletons")
     parser.add_argument("--only", action="append", default=[], help="limit to these targets (apply only)")
     args = parser.parse_args()
+    if args.check and args.only:
+        parser.error("--only requires --apply because --check validates all racial part variants")
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     resources = Resources(args.game_data)
     for target in manifest["targets"]:
         resources.active.pop(target, None)  # outputs never donate to themselves
+    check_authored(manifest, resources)
+    for target in manifest["authored"]:
+        resources.active.pop(target, None)  # keep the original donors for generated variants
     targets = plan(manifest, resources)
     failures = []
     outputs = manifest.setdefault("outputs", {})
@@ -518,13 +540,14 @@ def main():
     if args.apply:
         manifest["implementationSha256"] = implementation_digest()
         MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
-        print(f"Refitted {len(targets) if not args.only else len(args.only)} racial part variants.")
+        written = len(targets.keys() & set(args.only)) if args.only else len(targets)
+        print(f"Refitted {written} racial part variants; verified {len(manifest['authored'])} authored fits.")
     else:
         if manifest.get("implementationSha256") != implementation_digest():
             failures.append("implementation changed; rerun --apply")
         if failures:
             raise SystemExit(f"Stale racial part variants: {failures[:20]} ({len(failures)} total)")
-        print(f"Validated {len(targets)} racial part variants.")
+        print(f"Validated {len(targets)} generated and {len(manifest['authored'])} authored racial part variants.")
 
 
 if __name__ == "__main__":
