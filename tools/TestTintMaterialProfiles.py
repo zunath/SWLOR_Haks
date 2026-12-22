@@ -384,5 +384,38 @@ class BaseBodyPaletteTests(unittest.TestCase):
                 self.assertEqual((entries[name]["width"], entries[name]["height"]), (64, 64))
 
 
+class RevanHelmetTests(unittest.TestCase):
+    """Helmet 223 shows KOTOR's own artwork and metal reflection instead of the dye palette."""
+
+    def test_material_binds_the_recorded_artwork_and_reflection(self):
+        entry = g.load_source_manifest()["helm_223"]
+        artwork = g.REPOSITORY_ROOT / f"sw_pt_helm/{g.REVAN_DIFFUSE}.dds"
+        self.assertEqual(entry["authoredDiffuse"], g.REVAN_DIFFUSE)
+        self.assertEqual(entry["diffuseSha256"], hashlib.sha256(artwork.read_bytes()).hexdigest())
+        path = g.mtr_path("helm_223")
+        self.assertEqual(g.check_tint_mtr_structure(path), [])
+        lines = path.read_text().splitlines()
+        for line in (f"customshaderFS {g.REVAN_FRAGMENT_SHADER}", f"texture0 {g.REVAN_DIFFUSE}",
+                     f"texture9 {g.REVAN_ENVIRONMENT}", "parameter float useAuthoredDiffuse 1.0"):
+            self.assertIn(line, lines)
+        # The generator reproduces the shipped material.
+        text = g.tint_material_text(path, "helm_223", entry["texture"], entry["width"], entry["height"],
+                                    native_palette=True)
+        self.assertEqual(text.splitlines(), lines)
+
+    def test_shader_is_the_mapped_tint_shader_plus_the_reflection(self):
+        shaders = g.REPOSITORY_ROOT / "sw_shader"
+        def code(name):
+            text = (shaders / f"{name}.shd").read_text().replace("\r\n", "\n")
+            return text[text.index("#define SHADER_TYPE"):]
+        revan, mapped = code(g.REVAN_FRAGMENT_SHADER), code(g.TINT_MAPPED_FRAGMENT_SHADER)
+        start = revan.index("// Sample six 64px environment faces")
+        revan = revan[:start] + revan[revan.index("void main ()"):]
+        start = revan.index("    {\n        vec4 atlas = texture2D(texUnit0")
+        end = revan.index("    }\n", start) + len("    }\n")
+        revan = revan[:start] + "        authoredDiffuse = texture2D(texUnit0, vVertexTexCoords).rgb;\n" + revan[end:]
+        self.assertEqual(revan, mapped, "port the fs_plt_tinter_nm change to fs_rv_kotor223")
+
+
 if __name__ == "__main__":
     unittest.main()
