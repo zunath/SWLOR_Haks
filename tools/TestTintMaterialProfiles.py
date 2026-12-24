@@ -385,7 +385,7 @@ class BaseBodyPaletteTests(unittest.TestCase):
 
 
 class RevanHelmetTests(unittest.TestCase):
-    """Helmet 223 shows KOTOR's own artwork and metal reflection instead of the dye palette."""
+    """Helmet 223's mask always shows KOTOR's artwork and reflection; its hood takes Cloth 1 dyes."""
 
     def test_material_binds_the_recorded_artwork_and_reflection(self):
         entry = g.load_source_manifest()["helm_223"]
@@ -396,14 +396,24 @@ class RevanHelmetTests(unittest.TestCase):
         self.assertEqual(g.check_tint_mtr_structure(path), [])
         lines = path.read_text().splitlines()
         for line in (f"customshaderFS {g.REVAN_FRAGMENT_SHADER}", f"texture0 {g.REVAN_DIFFUSE}",
-                     f"texture9 {g.REVAN_ENVIRONMENT}", "parameter float useAuthoredDiffuse 1.0"):
+                     f"texture9 {g.REVAN_ENVIRONMENT}", f"texture7 {entry['texture']}"):
             self.assertIn(line, lines)
+        # useAuthoredDiffuse would stop the hood from taking preset dyes.
+        self.assertNotIn("parameter float useAuthoredDiffuse 1.0", lines)
         # The generator reproduces the shipped material.
         text = g.tint_material_text(path, "helm_223", entry["texture"], entry["width"], entry["height"],
                                     native_palette=True)
         self.assertEqual(text.splitlines(), lines)
 
-    def test_shader_is_the_mapped_tint_shader_plus_the_reflection(self):
+    def test_only_the_hood_is_cloth_1(self):
+        entry = g.load_source_manifest()["helm_223"]
+        layers = g.decode_dds_layers(g.REPOSITORY_ROOT / entry["output"], entry["width"], entry["height"])
+        # The hood's UVs end at row 154 and the mask's start at row 215. A stray
+        # Cloth 1 texel on the mask would show the hood's dye as a speckle.
+        self.assertEqual(set(layers[:184].flat), {4})
+        self.assertEqual(set(layers[184:].flat), {3, 6})
+
+    def test_shader_is_the_mapped_tint_shader_plus_the_static_mask(self):
         shaders = g.REPOSITORY_ROOT / "sw_shader"
         def code(name):
             text = (shaders / f"{name}.shd").read_text().replace("\r\n", "\n")
@@ -411,9 +421,10 @@ class RevanHelmetTests(unittest.TestCase):
         revan, mapped = code(g.REVAN_FRAGMENT_SHADER), code(g.TINT_MAPPED_FRAGMENT_SHADER)
         start = revan.index("// Sample six 64px environment faces")
         revan = revan[:start] + revan[revan.index("void main ()"):]
-        start = revan.index("    {\n        vec4 atlas = texture2D(texUnit0")
-        end = revan.index("    }\n", start) + len("    }\n")
-        revan = revan[:start] + "        authoredDiffuse = texture2D(texUnit0, vVertexTexCoords).rgb;\n" + revan[end:]
+        start = revan.index("    // Only the hood (Cloth 1, layer 4) keeps its dye.")
+        end = revan.index("    vec3 vTint = paletteColor.rgb;")
+        self.assertIn("if (layer < 3.5 || layer > 4.5)", revan[start:end])
+        revan = revan[:start] + revan[end:]
         self.assertEqual(revan, mapped, "port the fs_plt_tinter_nm change to fs_rv_kotor223")
 
 

@@ -2,10 +2,11 @@
 //
 // fs_rv_kotor223.shd
 //
-// Helmet 223 (Darth Revan's mask and hood) only: fs_plt_tinter_nm plus the
-// artwork's own metal reflection. The diffuse alpha is reflection coverage
-// (0 = fully reflective), sampled from the six-face atlas in texture9; the
-// mesh stays opaque. Preset dyes show the artwork; exact RGB recolors it.
+// Helmet 223 (Darth Revan's mask and hood) only: fs_plt_tinter_nm for the hood
+// (Cloth 1), which takes preset dyes and exact RGB. Every other layer is the
+// mask, which always shows its artwork and never takes a dye. The artwork's
+// alpha is reflection coverage (0 = fully reflective), sampled from the
+// six-face atlas in texture9; the mesh stays opaque.
 // Port every other change to fs_plt_tinter_nm here (TestTintMaterialProfiles).
 //
 // Normal/specular-mapped variant of fs_plt_tinter. The base shader deliberately
@@ -372,11 +373,7 @@ void main ()
     // Let the sampler repeat so UV derivatives stay continuous for mip selection.
     vec3 authoredDiffuse = vec3(1.0);
     if (useAuthoredDiffuse > 0.5)
-    {
-        vec4 atlas = texture2D(texUnit0, vVertexTexCoords);
-        vec3 ray = mat3(m_view_inv) * reflect(normalize(vPosView.xyz), normalize(vVertexNormal));
-        authoredDiffuse = mix(SampleAuthoredMetal(ray), atlas.rgb, atlas.a);
-    }
+        authoredDiffuse = texture2D(texUnit0, vVertexTexCoords).rgb;
     vec4 paletteColor = ResolveTintColor(g, layer, authoredDiffuse);
     if (smoothTintEdges > 0.5)
     {
@@ -393,6 +390,11 @@ void main ()
             ResolveTintTexel(baseUV + stepUV, authoredDiffuse), blend.x);
         paletteColor = mix(lower, upper, blend.y);
     }
+    // Only the hood (Cloth 1, layer 4) keeps its dye. The mask shows the artwork.
+    vec4 artwork = texture2D(texUnit0, vVertexTexCoords);
+    vec3 ray = mat3(m_view_inv) * reflect(normalize(vPosView.xyz), normalize(vVertexNormal));
+    if (layer < 3.5 || layer > 4.5)
+        paletteColor = vec4(mix(SampleAuthoredMetal(ray), artwork.rgb, artwork.a), 1.0);
     vec3 vTint = paletteColor.rgb;
 
     FragmentColor = vec4(1.0);

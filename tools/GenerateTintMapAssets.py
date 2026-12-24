@@ -2591,10 +2591,11 @@ def tint_material_text(
         )
         + tint_palette_parameter_lines(native_palette)
     )
-    if diffuse_texture != "plt_white":
+    if diffuse_texture == REVAN_DIFFUSE:
+        # Its shader draws the artwork on the mask only; the hood takes dyes.
+        lines.append(f"texture9 {REVAN_ENVIRONMENT}")
+    elif diffuse_texture != "plt_white":
         lines.append("parameter float useAuthoredDiffuse 1.0")
-        if diffuse_texture == REVAN_DIFFUSE:
-            lines.append(f"texture9 {REVAN_ENVIRONMENT}")
     if smooth_edges:
         lines.append("parameter float smoothTintEdges 1.0")
     if material.lower() in ARMORED_SHIRT_MATERIALS:
@@ -4140,7 +4141,7 @@ def audit() -> None:
                 line.lower()
                 for line in tint_palette_parameter_lines(model in _NATIVE_ATTACHMENT_MATERIALS)
             ) + tuple(line.lower() for line in PROGFX_COAT_LINES)
-            if authored_diffuse_texture(model) != "plt_white":
+            if authored_diffuse_texture(model) not in {"plt_white", REVAN_DIFFUSE}:
                 required += ("parameter float useauthoreddiffuse 1.0",)
             for line in required:
                 if line not in mtr:
@@ -4214,7 +4215,7 @@ def audit() -> None:
             line.lower()
             for line in tint_palette_parameter_lines(alias in _NATIVE_ATTACHMENT_MATERIALS)
         ) + tuple(line.lower() for line in PROGFX_COAT_LINES)
-        if authored_diffuse_texture(source) != "plt_white":
+        if authored_diffuse_texture(source) not in {"plt_white", REVAN_DIFFUSE}:
             required += ("parameter float useauthoreddiffuse 1.0",)
         for line in required:
             if line not in mtr:
