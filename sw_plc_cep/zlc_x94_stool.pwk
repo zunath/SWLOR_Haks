@@ -1,0 +1,9 @@
+#MAXMODEL ASCII
+# model: zlc_x94_stool
+# Invisible stool seat: a use point at the seat centre and no collision, so sitters reach stools tucked against
+# counters and tables. The stool itself carries the collision.
+node dummy ool_pwk_use01
+  parent zlc_x94_stool_pwk
+  position 0 -0.05 0
+  orientation 0 0 0 0
+endnode
