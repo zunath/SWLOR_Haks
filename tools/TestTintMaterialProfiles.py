@@ -418,19 +418,47 @@ class RevanHelmetTests(unittest.TestCase):
         rows = [line.split()[1:] for line in g.OUTPUT_2DA.read_text().splitlines() if "helm_223" in line]
         self.assertEqual(rows, [["helm_223", "helm_223", "4"]])
 
-    def test_shader_is_the_mapped_tint_shader_plus_the_static_mask(self):
-        shaders = g.REPOSITORY_ROOT / "sw_shader"
-        def code(name):
-            text = (shaders / f"{name}.shd").read_text().replace("\r\n", "\n")
-            return text[text.index("#define SHADER_TYPE"):]
-        revan, mapped = code(g.REVAN_FRAGMENT_SHADER), code(g.TINT_MAPPED_FRAGMENT_SHADER)
-        start = revan.index("// Sample six 64px environment faces")
-        revan = revan[:start] + revan[revan.index("void main ()"):]
+    # Everything fs_rv_kotor223 adds to main(): every layer but Cloth 1 outputs the
+    # artwork over its reflection, at full palette coverage, and no palette color.
+    STATIC_MASK = """\
+    // Only the hood (Cloth 1, layer 4) keeps its dye. The mask shows the artwork.
+    vec4 artwork = texture2D(texUnit0, vVertexTexCoords);
+    vec3 ray = mat3(m_view_inv) * reflect(normalize(vPosView.xyz), normalize(vVertexNormal));
+    if (layer < 3.5 || layer > 4.5)
+        paletteColor = vec4(mix(SampleAuthoredMetal(ray), artwork.rgb, artwork.a), 1.0);
+"""
+    REFLECTION = "    return texture2D(texUnit9, (tile + face) / vec2(4.0, 2.0)).rgb;\n}\n"
+
+    @staticmethod
+    def shader_code(name):
+        text = (g.REPOSITORY_ROOT / f"sw_shader/{name}.shd").read_text().replace("\r\n", "\n")
+        return text[text.index("#define SHADER_TYPE"):]
+
+    def assert_static_mask(self, revan):
+        start, main = revan.index("// Sample six 64px environment faces"), revan.index("void main ()")
+        reflection = revan[start:main]
+        self.assertEqual(reflection.count("return"), 1)
+        self.assertTrue(reflection.rstrip().endswith(self.REFLECTION.rstrip()), "the mask reflects texture9")
+        revan = revan[:start] + revan[main:]
         start = revan.index("    // Only the hood (Cloth 1, layer 4) keeps its dye.")
         end = revan.index("    vec3 vTint = paletteColor.rgb;")
-        self.assertIn("if (layer < 3.5 || layer > 4.5)", revan[start:end])
-        revan = revan[:start] + revan[end:]
-        self.assertEqual(revan, mapped, "port the fs_plt_tinter_nm change to fs_rv_kotor223")
+        self.assertEqual(revan[start:end], self.STATIC_MASK, "the mask must output its artwork, not a dye")
+        self.assertEqual(revan[:start] + revan[end:], self.shader_code(g.TINT_MAPPED_FRAGMENT_SHADER),
+                         "port the fs_plt_tinter_nm change to fs_rv_kotor223")
+
+    def test_shader_is_the_mapped_tint_shader_plus_the_static_mask(self):
+        self.assert_static_mask(self.shader_code(g.REVAN_FRAGMENT_SHADER))
+
+    def test_static_mask_check_rejects_a_mask_that_does_not_draw_its_artwork(self):
+        revan = self.shader_code(g.REVAN_FRAGMENT_SHADER)
+        output = "paletteColor = vec4(mix(SampleAuthoredMetal(ray), artwork.rgb, artwork.a), 1.0);"
+        for before, after in ((output, "{ }"), (output, "paletteColor = paletteColor;"),
+                              ("texture2D(texUnit0, vVertexTexCoords);\n    vec3 ray", "paletteColor;\n    vec3 ray"),
+                              (self.REFLECTION, "    return vec3(0.0);\n}\n")):
+            with self.subTest(after=after):
+                self.assertEqual(revan.count(before), 1)
+                with self.assertRaises(AssertionError):
+                    self.assert_static_mask(revan.replace(before, after))
 
 
 if __name__ == "__main__":
