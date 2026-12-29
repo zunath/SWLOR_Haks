@@ -413,6 +413,11 @@ class RevanHelmetTests(unittest.TestCase):
         self.assertEqual(set(layers[:184].flat), {4})
         self.assertEqual(set(layers[184:].flat), {3, 6})
 
+    def test_only_the_hood_is_offered_for_dyeing(self):
+        self.assertEqual(g.offered_layers("helm_223", g.load_source_manifest()["helm_223"]), [4])
+        rows = [line.split()[1:] for line in g.OUTPUT_2DA.read_text().splitlines() if "helm_223" in line]
+        self.assertEqual(rows, [["helm_223", "helm_223", "4"]])
+
     def test_shader_is_the_mapped_tint_shader_plus_the_static_mask(self):
         shaders = g.REPOSITORY_ROOT / "sw_shader"
         def code(name):

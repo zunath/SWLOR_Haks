@@ -746,6 +746,14 @@ def fragment_shaders(lines: list[str]) -> set[str]:
     }
 
 
+def offered_layers(source_material: str, entry: dict[str, object]) -> list[int]:
+    """The layers tintmap.2da offers for dyeing, which can be fewer than the mask holds."""
+    if source_material.lower() == "helm_223":
+        # fs_rv_kotor223 dyes only the hood; the mask's layers always show the artwork.
+        return [4]
+    return [int(layer) for layer in entry["layers"]]
+
+
 def tint_fragment_shader(
     source_material: str,
     lines: list[str],
@@ -1900,7 +1908,7 @@ def build_model_material_plan(
             for current in current_materials:
                 desired_bindings.setdefault(path, {})[str(current)] = material
 
-        layers = tuple(int(layer) for layer in entries[source]["layers"])
+        layers = tuple(offered_layers(source, entries[source]))
         rows.add((model, material, layers))
         if record["native_attachment"]:
             native_attachment_materials.add(material)
@@ -4247,7 +4255,7 @@ def audit() -> None:
                 errors.append(f'{model}: incorrect emissive tint layers for {material}')
         elif source not in entries:
             errors.append(f"{model}: tint catalog references unknown material '{material}'")
-        elif layers != entries[source]["layers"]:
+        elif layers != offered_layers(source, entries[source]):
             errors.append(f"{model}: tint catalog layer list disagrees with material '{material}'")
     if not OUTPUT_2DA.exists():
         errors.append("missing tintmap.2da")
@@ -4288,7 +4296,7 @@ def audit() -> None:
             except ValueError:
                 errors.append(f"tintmap.2da row {physical_index} has an invalid layer list '{columns[3]}'")
                 continue
-            if layers != entries[source]["layers"]:
+            if layers != offered_layers(source, entries[source]):
                 errors.append(
                     f"tintmap.2da row {physical_index} layer list disagrees with material '{material}'"
                 )
