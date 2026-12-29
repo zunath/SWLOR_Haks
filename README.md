@@ -151,7 +151,10 @@ with neither, its steps fail.
 A creature of model type F also carries a holding layer while it holds
 something: `plpause1` (polearm, two-handed or double weapon), `xbowr` (rifle),
 `torchl` (torch), and `walk_`/`run_` `swordr`, `swordl`, `shieldl` or `bowl`
-while it moves (`sw_nohold` stands in for `plpause1` during named playback).
+while it moves (`sw_nohold` stands in for `plpause1` during named playback, and
+`sw_case_side`, `sw_case_walk` and `sw_case_run` for `torchl`, `walk_swordr` and
+`run_swordr` while the left hand holds a briefcase;
+`tools/EnsureSideCarryOverlay.py` adds those three to `a_ba_casts`).
 The client plays the layer over every other clip, the walk and run included,
 and it overrides every node the layer keys. The check fails such a model when a
 holding layer keys a foot or a node between a foot and the hips (`hold`): the
