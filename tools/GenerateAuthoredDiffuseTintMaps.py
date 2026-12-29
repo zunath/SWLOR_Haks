@@ -17,9 +17,11 @@ SOURCES = {
     "pmh0_neck012": ("sw_pt_neck/pmh0_neck012.dds", 4),
 }
 # The male human throat is drawn from the respirator's raster too, but it takes the skin
-# color. pmh0_neck012.mdl names this material on that mesh (explicitMeshMaterial).
+# color. It keeps the name both meshes used to share, because players' saved colors are
+# stored under the material name. pmh0_neck012.mdl names it on that mesh
+# (explicitMeshMaterial); the respirator beside it uses ad_mh_mask012.
 MESH_SOURCES = {
-    "ad_mh_throat012": ("pmh0_neck012", 0),
+    "ad_mh_neck012": ("pmh0_neck012", 0),
 }
 
 

@@ -13,7 +13,7 @@ EMISSIVE_TINT_LAYERS = {'troopbracer': [7]}
 COAT_ONLY_MATERIALS = {
     'havoc_box': tuple(f'p{gender}{race}0_chest316' for gender in 'fm' for race in 'deho'),
     'ad_fh_neck012': tuple(f'pf{race}0_neck012' for race in 'deho'),
-    'ad_mh_neck012': tuple(f'pm{race}0_neck012' for race in 'deho'),
+    'ad_mh_mask012': tuple(f'pm{race}0_neck012' for race in 'deho'),
 }
 
 

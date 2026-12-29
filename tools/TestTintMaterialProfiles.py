@@ -223,6 +223,7 @@ class BaseBodyPaletteTests(unittest.TestCase):
                         if skinned
                     ]
                     self.assertEqual(len(skins), 1)
+                    self.assertEqual(skins[0], "ad_fh_neck012" if gender == "f" else "ad_mh_mask012")
                     text = g.mtr_path(skins[0]).read_text().lower()
                     self.assertIn(f"texture0 p{gender}h0_neck012\n", text)
                     self.assertIn("parameter float useauthoreddiffuse 1.0\n", text)
@@ -240,13 +241,15 @@ class BaseBodyPaletteTests(unittest.TestCase):
         # The bare throat is a separate mesh. Five bodies draw it with the skin color.
         # The other three are pinned to what they draw today, so that changing them is
         # deliberate: the half-orc throats sample Cloth 2, and the male human throat
-        # draws the respirator's raster, recolored by an exact RGB skin. It needs its own
-        # material for that, because the respirator beside it must not take the skin.
+        # draws the respirator's raster, recolored by an exact RGB skin. The respirator
+        # beside it must not take the skin, so the two use different materials. The throat
+        # keeps the name ad_mh_neck012: a saved color is stored under its material's name,
+        # so a new name would drop the colors players already saved for it.
         from CoplanarFaces import binary_meshes
         female, male = "pfh0_n_ne_86150b", "pmh0_n_ne_d4bef5"
         expected = {
             "pfh0": (female, 0), "pfe0": (female, 0), "pfd0": (female, 0), "pfo0": (female, 5),
-            "pmh0": ("ad_mh_throat012", 0), "pme0": (male, 0), "pmd0": (male, 0), "pmo0": (male, 5),
+            "pmh0": ("ad_mh_neck012", 0), "pme0": (male, 0), "pmd0": (male, 0), "pmo0": (male, 5),
         }
         models = g.find_active_models()
         entries = g.load_source_manifest()
@@ -259,7 +262,7 @@ class BaseBodyPaletteTests(unittest.TestCase):
                          if "neck001g" in node]
                 self.assertEqual(bound, [material])
                 text = g.mtr_path(material).read_text()
-                authored = material == "ad_mh_throat012"
+                authored = material == "ad_mh_neck012"
                 self.assertIn((model, material, "0" if authored else "0,5"), catalog)
                 self.assertEqual("parameter float useAuthoredDiffuse 1.0\n" in text, authored)
                 self.assertIn(f"texture0 {'pmh0_neck012' if authored else 'plt_white'}\n", text)

@@ -2446,12 +2446,12 @@ MIRRORED_MATERIAL_PROFILES = {
 AUTHORED_DIFFUSE_SOURCES = {
     "helm_101": "ad_helm101",
     "pfh0_neck012": "ad_fh_neck012",
-    "pmh0_neck012": "ad_mh_neck012",
+    "pmh0_neck012": "ad_mh_mask012",
 }
 # The respirator always shows its artwork. The server writes skin, hair and tattoo
 # colors to every material of a creature, so its selector uses an equipment layer,
 # and tintmap.2da must not list that layer or the armor's dye would reach the mask.
-UNDYED_AUTHORED_SOURCES = frozenset({"ad_fh_neck012", "ad_mh_neck012"})
+UNDYED_AUTHORED_SOURCES = frozenset({"ad_fh_neck012", "ad_mh_mask012"})
 _AUTHORED_DIFFUSE_TEXTURES = None
 
 

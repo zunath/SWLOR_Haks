@@ -42,7 +42,7 @@ class HavocGlowTests(unittest.TestCase):
 
     def test_undyed_materials_stay_on_the_coat_list(self):
         # Dropping one from both the list and progfxcoat.2da would leave it uncoated by stoneskin.
-        expected={'havoc_box':'p{}{}0_chest316','ad_fh_neck012':'pf{1}0_neck012','ad_mh_neck012':'pm{1}0_neck012'}
+        expected={'havoc_box':'p{}{}0_chest316','ad_fh_neck012':'pf{1}0_neck012','ad_mh_mask012':'pm{1}0_neck012'}
         expected={material:{model.format(gender,race) for gender in 'fm' for race in 'deho'} for material,model in expected.items()}
         self.assertEqual({material:set(models) for material,models in glow.COAT_ONLY_MATERIALS.items()},expected)
         root=Path(__file__).resolve().parents[1]
