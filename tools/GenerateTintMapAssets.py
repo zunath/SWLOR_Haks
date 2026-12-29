@@ -66,6 +66,9 @@ PROGFX_COAT_LINES = (
 )
 PROGFX_COAT_DIRECTIVES = frozenset({("texture8",), ("parameter", "float", "progfxcoat")})
 TINT_MAPPED_FRAGMENT_SHADER = "fs_plt_tinter_nm"
+REVAN_FRAGMENT_SHADER = "fs_rv_kotor223"
+REVAN_DIFFUSE = "rv_kotor223"
+REVAN_ENVIRONMENT = "rv_k1metal"
 TINT_HAIR_MAPPED_FRAGMENT_SHADER = "fs_plt_hair_nm"
 # Restore native color filtering only for reported dye edge regressions.
 SMOOTH_TINT_MATERIALS = frozenset({"helm_053", "helm_287", "pfh0_neck267", "pmh0_neck267"})
@@ -744,10 +747,22 @@ def fragment_shaders(lines: list[str]) -> set[str]:
     }
 
 
+def offered_layers(source_material: str, entry: dict[str, object]) -> list[int]:
+    """The layers tintmap.2da offers for dyeing, which can be fewer than the mask holds."""
+    if source_material.lower() in UNDYED_AUTHORED_SOURCES:
+        return []
+    if source_material.lower() == "helm_223":
+        # fs_rv_kotor223 dyes only the hood; the mask's layers always show the artwork.
+        return [4]
+    return [int(layer) for layer in entry["layers"]]
+
+
 def tint_fragment_shader(
     source_material: str,
     lines: list[str],
 ) -> str:
+    if source_material.lower() in {"helm_223", REVAN_DIFFUSE}:
+        return REVAN_FRAGMENT_SHADER
     if source_material.lower() in HavocGlowAssets.MAPPED_GLOW_MATERIALS:
         return HavocGlowAssets.MAPPED_GLOW_SHADER
     authored_lines = source_shader_config_lines(source_material)
@@ -1913,8 +1928,9 @@ def build_model_material_plan(
             for current in current_materials:
                 desired_bindings.setdefault(path, {})[str(current)] = material
 
-        layers = tuple(int(layer) for layer in entries[source]["layers"])
-        rows.add((model, material, layers))
+        layers = tuple(offered_layers(source, entries[source]))
+        if layers:
+            rows.add((model, material, layers))
         if record["native_attachment"]:
             native_attachment_materials.add(material)
             native_attachment_sources.add(source)
@@ -2472,8 +2488,12 @@ MIRRORED_MATERIAL_PROFILES = {
 AUTHORED_DIFFUSE_SOURCES = {
     "helm_101": "ad_helm101",
     "pfh0_neck012": "ad_fh_neck012",
-    "pmh0_neck012": "ad_mh_neck012",
+    "pmh0_neck012": "ad_mh_mask012",
 }
+# The respirator always shows its artwork. The server writes skin, hair and tattoo
+# colors to every material of a creature, so its selector uses an equipment layer,
+# and tintmap.2da must not list that layer or the armor's dye would reach the mask.
+UNDYED_AUTHORED_SOURCES = frozenset({"ad_fh_neck012", "ad_mh_mask012"})
 _AUTHORED_DIFFUSE_TEXTURES = None
 
 
@@ -2526,7 +2546,12 @@ def tint_material_text(
     original_lines = merge_mtr_lines(source_lines, generated_lines)
     diffuse_texture = authored_diffuse_texture(source_material)
     if diffuse_texture != "plt_white" and profile is None:
-        original_lines = list(authored_material_sources()[diffuse_texture]["lines"])
+        if diffuse_texture == REVAN_DIFFUSE:
+            # New atlas, absent from the pre-conversion material snapshot.
+            original_lines = ["renderhint NormalAndSpecMapped",
+                              *(f"texture{i} null" for i in range(1, 6))]
+        else:
+            original_lines = list(authored_material_sources()[diffuse_texture]["lines"])
         source_material = diffuse_texture
     if profile is not None:
         source_material, original_lines = profile
@@ -2617,7 +2642,10 @@ def tint_material_text(
         )
         + tint_palette_parameter_lines(native_palette)
     )
-    if diffuse_texture != "plt_white":
+    if diffuse_texture == REVAN_DIFFUSE:
+        # Its shader draws the artwork on the mask only; the hood takes dyes.
+        lines.append(f"texture9 {REVAN_ENVIRONMENT}")
+    elif diffuse_texture != "plt_white":
         lines.append("parameter float useAuthoredDiffuse 1.0")
     if smooth_edges:
         lines.append("parameter float smoothTintEdges 1.0")
@@ -2679,6 +2707,7 @@ def is_generated_pair(model: str, texture: str, width: int, height: int, dds_pat
             for shader in (
                 TINT_FRAGMENT_SHADER,
                 TINT_MAPPED_FRAGMENT_SHADER,
+                REVAN_FRAGMENT_SHADER,
                 TINT_HAIR_MAPPED_FRAGMENT_SHADER,
                 HavocGlowAssets.MAPPED_GLOW_SHADER,
             )
@@ -2891,6 +2920,8 @@ def generate() -> None:
                if existing_entry and "modelPalette" in existing_entry else {}),
             **({"explicitMeshMaterial": True}
                if existing_entry and existing_entry.get("explicitMeshMaterial") else {}),
+            **({key: existing_entry[key] for key in ("authoredDiffuse", "diffuseSha256")}
+               if existing_entry and existing_entry.get("authoredDiffuse") == REVAN_DIFFUSE else {}),
         }
 
         if number == 1 or number % 100 == 0 or number == total:
@@ -3101,6 +3132,8 @@ def generate_preserving_manifest() -> None:
                if existing_entry and "modelPalette" in existing_entry else {}),
             **({"explicitMeshMaterial": True}
                if existing_entry and existing_entry.get("explicitMeshMaterial") else {}),
+            **({key: existing_entry[key] for key in ("authoredDiffuse", "diffuseSha256")}
+               if existing_entry and existing_entry.get("authoredDiffuse") == REVAN_DIFFUSE else {}),
         }
         signatures.setdefault(signature, entries[material])
 
@@ -3897,16 +3930,24 @@ def check_tint_mtr_structure(path: Path) -> list[str]:
     if fragment_shaders and fragment_shaders[0].lower() not in {
         f"customshaderfs {TINT_FRAGMENT_SHADER}",
         f"customshaderfs {TINT_MAPPED_FRAGMENT_SHADER}",
+        f"customshaderfs {REVAN_FRAGMENT_SHADER}",
         f"customshaderfs {TINT_HAIR_MAPPED_FRAGMENT_SHADER}",
         f"customshaderfs {HavocGlowAssets.MAPPED_GLOW_SHADER}",
     }:
         errors.append(f"unexpected tint fragment shader '{fragment_shaders[0]}'")
 
+    if fragment_shaders and fragment_shaders[0].lower() == f"customshaderfs {REVAN_FRAGMENT_SHADER}":
+        if path.stem.lower() != "helm_223":
+            errors.append("Revan's environment shader belongs to helm_223 only")
+        for slot, texture in (("texture0", REVAN_DIFFUSE), ("texture9", REVAN_ENVIRONMENT)):
+            if directives.get((slot,)) != [f"{slot} {texture}"]:
+                errors.append(f"Revan requires {slot} {texture}")
     mapped_shader = uses_mapped_shader(lines)
     if fragment_shaders:
         fragment_shader = fragment_shaders[0].split(maxsplit=1)[1].lower()
         if mapped_shader and fragment_shader not in {
             TINT_MAPPED_FRAGMENT_SHADER,
+            REVAN_FRAGMENT_SHADER,
             TINT_HAIR_MAPPED_FRAGMENT_SHADER,
             HavocGlowAssets.MAPPED_GLOW_SHADER,
         }:
@@ -4168,7 +4209,7 @@ def audit() -> None:
                 line.lower()
                 for line in tint_palette_parameter_lines(model in _NATIVE_ATTACHMENT_MATERIALS)
             ) + tuple(line.lower() for line in PROGFX_COAT_LINES)
-            if authored_diffuse_texture(model) != "plt_white":
+            if authored_diffuse_texture(model) not in {"plt_white", REVAN_DIFFUSE}:
                 required += ("parameter float useauthoreddiffuse 1.0",)
             for line in required:
                 if line not in mtr:
@@ -4242,7 +4283,7 @@ def audit() -> None:
             line.lower()
             for line in tint_palette_parameter_lines(alias in _NATIVE_ATTACHMENT_MATERIALS)
         ) + tuple(line.lower() for line in PROGFX_COAT_LINES)
-        if authored_diffuse_texture(source) != "plt_white":
+        if authored_diffuse_texture(source) not in {"plt_white", REVAN_DIFFUSE}:
             required += ("parameter float useauthoreddiffuse 1.0",)
         for line in required:
             if line not in mtr:
@@ -4274,7 +4315,7 @@ def audit() -> None:
                 errors.append(f'{model}: incorrect emissive tint layers for {material}')
         elif source not in entries:
             errors.append(f"{model}: tint catalog references unknown material '{material}'")
-        elif layers != entries[source]["layers"]:
+        elif layers != offered_layers(source, entries[source]):
             errors.append(f"{model}: tint catalog layer list disagrees with material '{material}'")
     if not OUTPUT_2DA.exists():
         errors.append("missing tintmap.2da")
@@ -4315,7 +4356,7 @@ def audit() -> None:
             except ValueError:
                 errors.append(f"tintmap.2da row {physical_index} has an invalid layer list '{columns[3]}'")
                 continue
-            if layers != entries[source]["layers"]:
+            if layers != offered_layers(source, entries[source]):
                 errors.append(
                     f"tintmap.2da row {physical_index} layer list disagrees with material '{material}'"
                 )
