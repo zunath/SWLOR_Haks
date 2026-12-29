@@ -236,6 +236,42 @@ class BaseBodyPaletteTests(unittest.TestCase):
                     self.assertTrue(layers.isdisjoint({0, 1, 8, 9}), layers)
                     self.assertFalse([row for row in catalog if row[:2] == (model, skins[0])])
 
+    def test_neck012_throats_keep_their_materials_and_dye_layers(self):
+        # The bare throat is a separate mesh. Five bodies draw it with the skin color.
+        # The other three are pinned to what they draw today, so that changing them is
+        # deliberate: the half-orc throats sample Cloth 2, and the male human throat
+        # is bound to the undyed respirator material.
+        from CoplanarFaces import binary_meshes
+        female, male = "pfh0_n_ne_86150b", "pmh0_n_ne_d4bef5"
+        expected = {
+            "pfh0": (female, 0), "pfe0": (female, 0), "pfd0": (female, 0), "pfo0": (female, 5),
+            "pmh0": ("ad_mh_neck012", None), "pme0": (male, 0), "pmd0": (male, 0), "pmo0": (male, 5),
+        }
+        models = g.find_active_models()
+        entries = g.load_source_manifest()
+        catalog = {tuple(line.split()[1:4]) for line in g.OUTPUT_2DA.read_text().splitlines()[3:]}
+        for body, (material, layer) in expected.items():
+            model = f"{body}_neck012"
+            with self.subTest(model=model):
+                data = models[model].read_bytes()
+                bound = [name for node, _, _, name, _ in self.mesh_materials(models[model], data)
+                         if "neck001g" in node]
+                self.assertEqual(bound, [material])
+                if layer is None:
+                    continue
+                self.assertIn((model, material, "0,5"), catalog)
+                mask = re.search(r"^texture7 (\S+)$", g.mtr_path(material).read_text(), re.MULTILINE).group(1)
+                entry = next(e for e in entries.values() if e["texture"] == mask)
+                width, height = entry["width"], entry["height"]
+                layers = g.decode_dds_layers(g.tint_directory(mask) / f"{mask}.dds", width, height)
+                throat, = [mesh for mesh in binary_meshes(data) if "neck001g" in mesh.name]
+                # Vertices, edge midpoints and centre of every face, in texels.
+                corners = throat.uvs[np.array(throat.faces)] % 1
+                weights = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [.5, .5, 0], [0, .5, .5], [.5, 0, .5], [1 / 3] * 3])
+                points = np.einsum("wc,fcd->fwd", weights, corners).reshape(-1, 2)
+                sampled = layers[(points[:, 1] * height).astype(int), (points[:, 0] * width).astype(int)]
+                self.assertEqual(set(sampled.tolist()), {layer})
+
     def test_authored_controls_do_not_replace_shared_legacy_palette_sources(self):
         from GenerateAuthoredDiffuseTintMaps import SOURCES, validate
         entries = g.load_source_manifest()
