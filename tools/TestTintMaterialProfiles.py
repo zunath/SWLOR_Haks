@@ -4,6 +4,7 @@
 from pathlib import Path
 import hashlib
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -199,7 +200,7 @@ class BaseBodyPaletteTests(unittest.TestCase):
             yield (read(node + 32, 32), mesh + g.MESH_TEXTURE0_OFFSET, read(mesh + g.MESH_TEXTURE0_OFFSET),
                    read(mesh + g.MESH_MATERIAL_NAME_OFFSET), bool(content & 0x40))
 
-    def test_neck012_artwork_mesh_shows_authored_respirator_on_every_playable_body(self):
+    def test_neck012_respirator_shows_its_undyed_artwork_on_every_playable_body(self):
         # Every neck 012 model shares one skinned respirator mesh whose UVs fit the
         # authored p?h0_neck012 art; the legacy PLT atlas is an unrelated torso skin.
         # The male human mesh was exported with bitmap "pmh0_neck012.001" and the
@@ -222,10 +223,60 @@ class BaseBodyPaletteTests(unittest.TestCase):
                         if skinned
                     ]
                     self.assertEqual(len(skins), 1)
+                    self.assertEqual(skins[0], "ad_fh_neck012" if gender == "f" else "ad_mh_mask012")
                     text = g.mtr_path(skins[0]).read_text().lower()
                     self.assertIn(f"texture0 p{gender}h0_neck012\n", text)
                     self.assertIn("parameter float useauthoreddiffuse 1.0\n", text)
-                    self.assertIn((model, skins[0], "0"), catalog)
+                    # The server writes skin, hair and tattoo colors to every material of a
+                    # creature, so an exact RGB skin once recolored the whole respirator.
+                    # Its selector must be an equipment layer, and tintmap.2da must not
+                    # offer the material, or the armor's own dye would reach it instead.
+                    mask = re.search(r"^texture7 (\S+)$", text, re.MULTILINE).group(1)
+                    layers = set(g.decode_dds_layers(g.tint_directory(mask) / f"{mask}.dds", 4, 4).flat)
+                    self.assertEqual(len(layers), 1)
+                    self.assertTrue(layers.isdisjoint({0, 1, 8, 9}), layers)
+                    self.assertFalse([row for row in catalog if row[:2] == (model, skins[0])])
+
+    def test_neck012_throats_keep_their_materials_and_dye_layers(self):
+        # The bare throat is a separate mesh. Five bodies draw it with the skin color.
+        # The other three are pinned to what they draw today, so that changing them is
+        # deliberate: the half-orc throats sample Cloth 2, and the male human throat
+        # draws the respirator's raster, recolored by an exact RGB skin. The respirator
+        # beside it must not take the skin, so the two use different materials. The throat
+        # keeps the name ad_mh_neck012: a saved color is stored under its material's name,
+        # so a new name would drop the colors players already saved for it.
+        from CoplanarFaces import binary_meshes
+        female, male = "pfh0_n_ne_86150b", "pmh0_n_ne_d4bef5"
+        expected = {
+            "pfh0": (female, 0), "pfe0": (female, 0), "pfd0": (female, 0), "pfo0": (female, 5),
+            "pmh0": ("ad_mh_neck012", 0), "pme0": (male, 0), "pmd0": (male, 0), "pmo0": (male, 5),
+        }
+        models = g.find_active_models()
+        entries = g.load_source_manifest()
+        catalog = {tuple(line.split()[1:4]) for line in g.OUTPUT_2DA.read_text().splitlines()[3:]}
+        for body, (material, layer) in expected.items():
+            model = f"{body}_neck012"
+            with self.subTest(model=model):
+                data = models[model].read_bytes()
+                bound = [name for node, _, _, name, _ in self.mesh_materials(models[model], data)
+                         if "neck001g" in node]
+                self.assertEqual(bound, [material])
+                text = g.mtr_path(material).read_text()
+                authored = material == "ad_mh_neck012"
+                self.assertIn((model, material, "0" if authored else "0,5"), catalog)
+                self.assertEqual("parameter float useAuthoredDiffuse 1.0\n" in text, authored)
+                self.assertIn(f"texture0 {'pmh0_neck012' if authored else 'plt_white'}\n", text)
+                mask = re.search(r"^texture7 (\S+)$", text, re.MULTILINE).group(1)
+                entry = next(e for e in entries.values() if e["texture"] == mask)
+                width, height = entry["width"], entry["height"]
+                layers = g.decode_dds_layers(g.tint_directory(mask) / f"{mask}.dds", width, height)
+                throat, = [mesh for mesh in binary_meshes(data) if "neck001g" in mesh.name]
+                # Vertices, edge midpoints and centre of every face, in texels.
+                corners = throat.uvs[np.array(throat.faces)] % 1
+                weights = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [.5, .5, 0], [0, .5, .5], [.5, 0, .5], [1 / 3] * 3])
+                points = np.einsum("wc,fcd->fwd", weights, corners).reshape(-1, 2)
+                sampled = layers[(points[:, 1] * height).astype(int), (points[:, 0] * width).astype(int)]
+                self.assertEqual(set(sampled.tolist()), {layer})
 
     def test_authored_controls_do_not_replace_shared_legacy_palette_sources(self):
         from GenerateAuthoredDiffuseTintMaps import SOURCES, validate
@@ -382,6 +433,110 @@ class BaseBodyPaletteTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(entries[name]["sourceSha256"], "c24bb70dcc7e06c20af52193b908f36da048381712e23c1979cfe480de8af1d5")
                 self.assertEqual((entries[name]["width"], entries[name]["height"]), (64, 64))
+
+
+class RevanHelmetTests(unittest.TestCase):
+    """Helmet 223's mask always shows KOTOR's artwork and reflection; its hood takes Cloth 1 dyes."""
+
+    def test_material_binds_the_recorded_artwork_and_reflection(self):
+        entry = g.load_source_manifest()["helm_223"]
+        artwork = g.REPOSITORY_ROOT / f"sw_pt_helm/{g.REVAN_DIFFUSE}.dds"
+        self.assertEqual(entry["authoredDiffuse"], g.REVAN_DIFFUSE)
+        self.assertEqual(entry["diffuseSha256"], hashlib.sha256(artwork.read_bytes()).hexdigest())
+        path = g.mtr_path("helm_223")
+        self.assertEqual(g.check_tint_mtr_structure(path), [])
+        lines = path.read_text().splitlines()
+        for line in (f"customshaderFS {g.REVAN_FRAGMENT_SHADER}", f"texture0 {g.REVAN_DIFFUSE}",
+                     f"texture9 {g.REVAN_ENVIRONMENT}", f"texture7 {entry['texture']}"):
+            self.assertIn(line, lines)
+        # useAuthoredDiffuse would stop the hood from taking preset dyes.
+        self.assertNotIn("parameter float useAuthoredDiffuse 1.0", lines)
+        # The generator reproduces the shipped material.
+        text = g.tint_material_text(path, "helm_223", entry["texture"], entry["width"], entry["height"],
+                                    native_palette=True)
+        self.assertEqual(text.splitlines(), lines)
+
+    def test_only_the_hood_is_cloth_1(self):
+        entry = g.load_source_manifest()["helm_223"]
+        layers = g.decode_dds_layers(g.REPOSITORY_ROOT / entry["output"], entry["width"], entry["height"])
+        # The hood's UVs end at row 154 and the mask's start at row 215. A stray
+        # Cloth 1 texel on the mask would show the hood's dye as a speckle.
+        self.assertEqual(set(layers[:184].flat), {4})
+        self.assertEqual(set(layers[184:].flat), {3, 6})
+
+    def test_only_the_hood_is_offered_for_dyeing(self):
+        self.assertEqual(g.offered_layers("helm_223", g.load_source_manifest()["helm_223"]), [4])
+        rows = [line.split()[1:] for line in g.OUTPUT_2DA.read_text().splitlines() if "helm_223" in line]
+        self.assertEqual(rows, [["helm_223", "helm_223", "4"]])
+
+    # Everything fs_rv_kotor223 adds to main(): every layer but Cloth 1 outputs the
+    # artwork over its reflection, at full palette coverage, and no palette color.
+    STATIC_MASK = """\
+    // Only the hood (Cloth 1, layer 4) keeps its dye. The mask shows the artwork.
+    vec4 artwork = texture2D(texUnit0, vVertexTexCoords);
+    vec3 ray = mat3(m_view_inv) * reflect(normalize(vPosView.xyz), normalize(vVertexNormal));
+    if (layer < 3.5 || layer > 4.5)
+        paletteColor = vec4(mix(SampleAuthoredMetal(ray), artwork.rgb, artwork.a), 1.0);
+"""
+    # The whole helper: any change to how a direction picks its face and texel must update this.
+    REFLECTION = """\
+// Sample six 64px environment faces packed as +X -X +Y -Y / +Z -Z.
+vec3 SampleAuthoredMetal(vec3 r)
+{
+    vec3 a = abs(r);
+    vec2 uv;
+    vec2 tile;
+    if (a.x >= max(a.y, a.z))
+    {
+        uv = vec2(-sign(r.x)*r.z, -r.y) / a.x;
+        tile = vec2(r.x > 0.0 ? 0.0 : 1.0, 0.0);
+    }
+    else if (a.y >= a.z)
+    {
+        uv = vec2(r.x, sign(r.y)*r.z) / a.y;
+        tile = vec2(r.y > 0.0 ? 2.0 : 3.0, 0.0);
+    }
+    else
+    {
+        uv = vec2(sign(r.z)*r.x, -r.y) / a.z;
+        tile = vec2(r.z > 0.0 ? 0.0 : 1.0, 1.0);
+    }
+    vec2 face = clamp(uv * 0.5 + 0.5, vec2(0.5/64.0), vec2(63.5/64.0));
+    return texture2D(texUnit9, (tile + face) / vec2(4.0, 2.0)).rgb;
+}
+
+"""
+
+    @staticmethod
+    def shader_code(name):
+        text = (g.REPOSITORY_ROOT / f"sw_shader/{name}.shd").read_text().replace("\r\n", "\n")
+        return text[text.index("#define SHADER_TYPE"):]
+
+    def assert_static_mask(self, revan):
+        start, main = revan.index("// Sample six 64px environment faces"), revan.index("void main ()")
+        self.assertEqual(revan[start:main], self.REFLECTION, "the mask reflects the texture9 faces by direction")
+        revan = revan[:start] + revan[main:]
+        start = revan.index("    // Only the hood (Cloth 1, layer 4) keeps its dye.")
+        end = revan.index("    vec3 vTint = paletteColor.rgb;")
+        self.assertEqual(revan[start:end], self.STATIC_MASK, "the mask must output its artwork, not a dye")
+        self.assertEqual(revan[:start] + revan[end:], self.shader_code(g.TINT_MAPPED_FRAGMENT_SHADER),
+                         "port the fs_plt_tinter_nm change to fs_rv_kotor223")
+
+    def test_shader_is_the_mapped_tint_shader_plus_the_static_mask(self):
+        self.assert_static_mask(self.shader_code(g.REVAN_FRAGMENT_SHADER))
+
+    def test_static_mask_check_rejects_a_mask_that_does_not_draw_its_artwork(self):
+        revan = self.shader_code(g.REVAN_FRAGMENT_SHADER)
+        output = "paletteColor = vec4(mix(SampleAuthoredMetal(ray), artwork.rgb, artwork.a), 1.0);"
+        for before, after in ((output, "{ }"), (output, "paletteColor = paletteColor;"),
+                              ("texture2D(texUnit0, vVertexTexCoords);\n    vec3 ray", "paletteColor;\n    vec3 ray"),
+                              ("    vec2 face = clamp(uv", "    tile = vec2(0.0);\n    vec2 face = clamp(uv"),
+                              ("    vec2 face = clamp(uv", "    uv = tile = vec2(0.0);\n    vec2 face = clamp(uv"),
+                              ("return texture2D(texUnit9, (tile + face) / vec2(4.0, 2.0)).rgb;", "return vec3(0.0);")):
+            with self.subTest(after=after):
+                self.assertEqual(revan.count(before), 1)
+                with self.assertRaises(AssertionError):
+                    self.assert_static_mask(revan.replace(before, after))
 
 
 if __name__ == "__main__":

@@ -743,11 +743,11 @@
     "width": 512,
     "height": 512,
     "source": "sw_pt_helm/helm_011.plt",
-    "sourceSha256": "de8669c774913ede5b15643773938bd62d8658b78a60dcfae5d26241b32830ef",
-    "layerSha256": "9260d57a21b1f1dc9f2baea3cfba75d7e479e2d2f06afa39e1cd531f84eca1fe",
-    "output": "sw_tint2/tm_5c0d67a0c0ae3.dds",
-    "texture": "tm_5c0d67a0c0ae3",
-    "shadeSha256": "7b495cb9a946328e15ad8c83e117b14fd387764654c0e18f5e8fd1eddb0851bc"
+    "sourceSha256": "84b24469eaa2c3994838cf34b51a75de61dfc5bf805e1b8765ef9cfdadd9ab3b",
+    "shadeSha256": "7b495cb9a946328e15ad8c83e117b14fd387764654c0e18f5e8fd1eddb0851bc",
+    "layerSha256": "4622d7622f6ae1792bd2bbaecccbe86b11fc9e293f6e1362dc05020544211af0",
+    "output": "sw_tint2/tm_0dcee169518d1.dds",
+    "texture": "tm_0dcee169518d1"
   },
   {
     "model": "helm_012",
@@ -3202,11 +3202,14 @@
     "width": 512,
     "height": 512,
     "source": "sw_pt_helm/helm_223.plt",
-    "sourceSha256": "526a73a4e2a099712649db6644aa0eefcfa6df60560f85bcbcd16210b7290189",
+    "sourceSha256": "9fe9e3161873228be17354f9464155f002b825c096a763517d3a61d9de7d3b70",
     "shadeSha256": "1e352124b2ecea6f581d96e0271230fdf325e414a16d3b43369ff0fcfe94bc3e",
-    "layerSha256": "cc108a080cb196299b116d4440f1fba18de981f983deeed1d459efebb0e12ed8",
-    "output": "sw_tint0/tm_850df0e59b77a.dds",
-    "texture": "tm_850df0e59b77a"
+    "layerSha256": "939eccf85d3b7d14dc2c4e02bece23466c15827cdcae1177af01a662096aed3d",
+    "output": "sw_tint2/tm_5b0b8edf44204.dds",
+    "texture": "tm_5b0b8edf44204",
+    "explicitMeshMaterial": true,
+    "authoredDiffuse": "rv_kotor223",
+    "diffuseSha256": "959e95c42c92e0128794624a5f6e3351b72e0a9521d8bf4ecc6620d6159f246c"
   },
   {
     "model": "helm_250",
@@ -10765,7 +10768,6 @@
   {
     "model": "pfh0_bicepr099",
     "material": "pfh0_bicepr099",
-    "aliases": [],
     "layers": [
       0,
       4,
@@ -28843,7 +28845,6 @@
   {
     "model": "pfh0_legl099",
     "material": "pfh0_legl099",
-    "aliases": [],
     "layers": [
       0,
       4,
@@ -30619,7 +30620,6 @@
   {
     "model": "pfh0_legr099",
     "material": "pfh0_legr099",
-    "aliases": [],
     "layers": [
       0,
       4
@@ -38453,7 +38453,6 @@
   {
     "model": "pfh0_shinl099",
     "material": "pfh0_shinl099",
-    "aliases": [],
     "layers": [
       0,
       4
@@ -40443,7 +40442,6 @@
   {
     "model": "pfh0_shinr099",
     "material": "pfh0_shinr099",
-    "aliases": [],
     "layers": [
       0,
       4
@@ -106742,18 +106740,18 @@
     "model": "ad_fh_neck012",
     "material": "ad_fh_neck012",
     "layers": [
-      0
+      4
     ],
     "width": 4,
     "height": 4,
     "source": "sw_pt_neck/pfh0_neck012.dds",
-    "sourceSha256": "4f26b1bf75d47e34f446d7fba93e60d000e94b5cc5c02643d75ca31a85b2c766",
+    "sourceSha256": "d918f7d68e785b62f52d951a64f071389dcbd201c7be3926043550485591266d",
     "authoredDiffuse": "pfh0_neck012",
     "diffuseSha256": "48db5ee34eecdc1ebbee4e9508b861ca172e3d2ded56603c41401ec431196350",
     "shadeSha256": "812592b23840714734f2ad739edc653e09ae6dc58640da52e16fdcc97107f51e",
-    "layerSha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
-    "texture": "tm_5bac8ef7c8457",
-    "output": "sw_tint1/tm_5bac8ef7c8457.dds"
+    "layerSha256": "99558a881f0b229e74335d164eeef7152b7116ecc8bbe8e29c9b673b8ee9d669",
+    "texture": "tm_5ac75e28fce10",
+    "output": "sw_tint0/tm_5ac75e28fce10.dds"
   },
   {
     "model": "ad_helm101",
@@ -106787,7 +106785,8 @@
     "shadeSha256": "812592b23840714734f2ad739edc653e09ae6dc58640da52e16fdcc97107f51e",
     "layerSha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
     "texture": "tm_5bac8ef7c8457",
-    "output": "sw_tint1/tm_5bac8ef7c8457.dds"
+    "output": "sw_tint1/tm_5bac8ef7c8457.dds",
+    "explicitMeshMaterial": true
   },
   {
     "model": "helm_321",
@@ -112331,5 +112330,22 @@
     "output": "sw_tint2/tm_a083f8b0d213d.dds",
     "texture": "tm_a083f8b0d213d",
     "shadeSha256": "80e534c164570c1bc37f72d6163f3ff4cce96eab6efbd30a3dba7df4204396f2"
+  },
+  {
+    "model": "ad_mh_mask012",
+    "material": "ad_mh_mask012",
+    "layers": [
+      4
+    ],
+    "width": 4,
+    "height": 4,
+    "source": "sw_pt_neck/pmh0_neck012.dds",
+    "sourceSha256": "d918f7d68e785b62f52d951a64f071389dcbd201c7be3926043550485591266d",
+    "authoredDiffuse": "pmh0_neck012",
+    "diffuseSha256": "48db5ee34eecdc1ebbee4e9508b861ca172e3d2ded56603c41401ec431196350",
+    "shadeSha256": "812592b23840714734f2ad739edc653e09ae6dc58640da52e16fdcc97107f51e",
+    "layerSha256": "99558a881f0b229e74335d164eeef7152b7116ecc8bbe8e29c9b673b8ee9d669",
+    "texture": "tm_5ac75e28fce10",
+    "output": "sw_tint0/tm_5ac75e28fce10.dds"
   }
 ]
