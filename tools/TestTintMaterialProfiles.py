@@ -427,7 +427,34 @@ class RevanHelmetTests(unittest.TestCase):
     if (layer < 3.5 || layer > 4.5)
         paletteColor = vec4(mix(SampleAuthoredMetal(ray), artwork.rgb, artwork.a), 1.0);
 """
-    REFLECTION = "    return texture2D(texUnit9, (tile + face) / vec2(4.0, 2.0)).rgb;\n}\n"
+    # The whole helper: any change to how a direction picks its face and texel must update this.
+    REFLECTION = """\
+// Sample six 64px environment faces packed as +X -X +Y -Y / +Z -Z.
+vec3 SampleAuthoredMetal(vec3 r)
+{
+    vec3 a = abs(r);
+    vec2 uv;
+    vec2 tile;
+    if (a.x >= max(a.y, a.z))
+    {
+        uv = vec2(-sign(r.x)*r.z, -r.y) / a.x;
+        tile = vec2(r.x > 0.0 ? 0.0 : 1.0, 0.0);
+    }
+    else if (a.y >= a.z)
+    {
+        uv = vec2(r.x, sign(r.y)*r.z) / a.y;
+        tile = vec2(r.y > 0.0 ? 2.0 : 3.0, 0.0);
+    }
+    else
+    {
+        uv = vec2(sign(r.z)*r.x, -r.y) / a.z;
+        tile = vec2(r.z > 0.0 ? 0.0 : 1.0, 1.0);
+    }
+    vec2 face = clamp(uv * 0.5 + 0.5, vec2(0.5/64.0), vec2(63.5/64.0));
+    return texture2D(texUnit9, (tile + face) / vec2(4.0, 2.0)).rgb;
+}
+
+"""
 
     @staticmethod
     def shader_code(name):
@@ -436,9 +463,7 @@ class RevanHelmetTests(unittest.TestCase):
 
     def assert_static_mask(self, revan):
         start, main = revan.index("// Sample six 64px environment faces"), revan.index("void main ()")
-        reflection = revan[start:main]
-        self.assertEqual(reflection.count("return"), 1)
-        self.assertTrue(reflection.rstrip().endswith(self.REFLECTION.rstrip()), "the mask reflects texture9")
+        self.assertEqual(revan[start:main], self.REFLECTION, "the mask reflects the texture9 faces by direction")
         revan = revan[:start] + revan[main:]
         start = revan.index("    // Only the hood (Cloth 1, layer 4) keeps its dye.")
         end = revan.index("    vec3 vTint = paletteColor.rgb;")
@@ -454,7 +479,9 @@ class RevanHelmetTests(unittest.TestCase):
         output = "paletteColor = vec4(mix(SampleAuthoredMetal(ray), artwork.rgb, artwork.a), 1.0);"
         for before, after in ((output, "{ }"), (output, "paletteColor = paletteColor;"),
                               ("texture2D(texUnit0, vVertexTexCoords);\n    vec3 ray", "paletteColor;\n    vec3 ray"),
-                              (self.REFLECTION, "    return vec3(0.0);\n}\n")):
+                              ("    vec2 face = clamp(uv", "    tile = vec2(0.0);\n    vec2 face = clamp(uv"),
+                              ("    vec2 face = clamp(uv", "    uv = tile = vec2(0.0);\n    vec2 face = clamp(uv"),
+                              ("return texture2D(texUnit9, (tile + face) / vec2(4.0, 2.0)).rgb;", "return vec3(0.0);")):
             with self.subTest(after=after):
                 self.assertEqual(revan.count(before), 1)
                 with self.assertRaises(AssertionError):
