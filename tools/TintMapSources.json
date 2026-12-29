@@ -106758,18 +106758,18 @@
     "model": "ad_fh_neck012",
     "material": "ad_fh_neck012",
     "layers": [
-      0
+      4
     ],
     "width": 4,
     "height": 4,
     "source": "sw_pt_neck/pfh0_neck012.dds",
-    "sourceSha256": "4f26b1bf75d47e34f446d7fba93e60d000e94b5cc5c02643d75ca31a85b2c766",
+    "sourceSha256": "d918f7d68e785b62f52d951a64f071389dcbd201c7be3926043550485591266d",
     "authoredDiffuse": "pfh0_neck012",
     "diffuseSha256": "48db5ee34eecdc1ebbee4e9508b861ca172e3d2ded56603c41401ec431196350",
     "shadeSha256": "812592b23840714734f2ad739edc653e09ae6dc58640da52e16fdcc97107f51e",
-    "layerSha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
-    "texture": "tm_5bac8ef7c8457",
-    "output": "sw_tint1/tm_5bac8ef7c8457.dds"
+    "layerSha256": "99558a881f0b229e74335d164eeef7152b7116ecc8bbe8e29c9b673b8ee9d669",
+    "texture": "tm_5ac75e28fce10",
+    "output": "sw_tint0/tm_5ac75e28fce10.dds"
   },
   {
     "model": "ad_helm101",
@@ -106803,7 +106803,8 @@
     "shadeSha256": "812592b23840714734f2ad739edc653e09ae6dc58640da52e16fdcc97107f51e",
     "layerSha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
     "texture": "tm_5bac8ef7c8457",
-    "output": "sw_tint1/tm_5bac8ef7c8457.dds"
+    "output": "sw_tint1/tm_5bac8ef7c8457.dds",
+    "explicitMeshMaterial": true
   },
   {
     "model": "helm_321",
@@ -112548,5 +112549,22 @@
     "output": "sw_tint2/tm_a083f8b0d213d.dds",
     "texture": "tm_a083f8b0d213d",
     "shadeSha256": "80e534c164570c1bc37f72d6163f3ff4cce96eab6efbd30a3dba7df4204396f2"
+  },
+  {
+    "model": "ad_mh_mask012",
+    "material": "ad_mh_mask012",
+    "layers": [
+      4
+    ],
+    "width": 4,
+    "height": 4,
+    "source": "sw_pt_neck/pmh0_neck012.dds",
+    "sourceSha256": "d918f7d68e785b62f52d951a64f071389dcbd201c7be3926043550485591266d",
+    "authoredDiffuse": "pmh0_neck012",
+    "diffuseSha256": "48db5ee34eecdc1ebbee4e9508b861ca172e3d2ded56603c41401ec431196350",
+    "shadeSha256": "812592b23840714734f2ad739edc653e09ae6dc58640da52e16fdcc97107f51e",
+    "layerSha256": "99558a881f0b229e74335d164eeef7152b7116ecc8bbe8e29c9b673b8ee9d669",
+    "texture": "tm_5ac75e28fce10",
+    "output": "sw_tint0/tm_5ac75e28fce10.dds"
   }
 ]

@@ -748,6 +748,8 @@ def fragment_shaders(lines: list[str]) -> set[str]:
 
 def offered_layers(source_material: str, entry: dict[str, object]) -> list[int]:
     """The layers tintmap.2da offers for dyeing, which can be fewer than the mask holds."""
+    if source_material.lower() in UNDYED_AUTHORED_SOURCES:
+        return []
     if source_material.lower() == "helm_223":
         # fs_rv_kotor223 dyes only the hood; the mask's layers always show the artwork.
         return [4]
@@ -1913,7 +1915,8 @@ def build_model_material_plan(
                 desired_bindings.setdefault(path, {})[str(current)] = material
 
         layers = tuple(offered_layers(source, entries[source]))
-        rows.add((model, material, layers))
+        if layers:
+            rows.add((model, material, layers))
         if record["native_attachment"]:
             native_attachment_materials.add(material)
             native_attachment_sources.add(source)
@@ -2455,8 +2458,12 @@ MIRRORED_MATERIAL_PROFILES = {
 AUTHORED_DIFFUSE_SOURCES = {
     "helm_101": "ad_helm101",
     "pfh0_neck012": "ad_fh_neck012",
-    "pmh0_neck012": "ad_mh_neck012",
+    "pmh0_neck012": "ad_mh_mask012",
 }
+# The respirator always shows its artwork. The server writes skin, hair and tattoo
+# colors to every material of a creature, so its selector uses an equipment layer,
+# and tintmap.2da must not list that layer or the armor's dye would reach the mask.
+UNDYED_AUTHORED_SOURCES = frozenset({"ad_fh_neck012", "ad_mh_mask012"})
 _AUTHORED_DIFFUSE_TEXTURES = None
 
 
