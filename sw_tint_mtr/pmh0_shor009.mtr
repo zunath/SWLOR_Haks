@@ -1,4 +1,4 @@
-customshaderVS vslit_sm
+customshaderVS sw_sh_r
 renderhint NormalTangents
 customshaderFS fs_plt_tinter
 texture0 plt_white
@@ -18,3 +18,6 @@ parameter float rowTat1 0.515869
 parameter float rowTat2 0.515869
 texture8 progfx_coat
 parameter float progFxCoat 0.0
+parameter float swShRMove 0 0 0 1
+parameter float swShRRotate 0 0 0 0
+parameter float swShRScale 1 1 1 0

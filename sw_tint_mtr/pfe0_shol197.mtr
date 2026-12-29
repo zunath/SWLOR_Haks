@@ -1,4 +1,4 @@
-customshaderVS vslit_sm_nm
+customshaderVS sw_sh_l_nm
 renderhint NormalAndSpecMapped
 customshaderFS fs_plt_tinter_nm
 texture0 plt_white
@@ -22,3 +22,6 @@ texture2 null
 texture3 null
 texture8 progfx_coat
 parameter float progFxCoat 0.0
+parameter float swShLMove 0 0 0 1
+parameter float swShLRotate 0 0 0 0
+parameter float swShLScale 1 1 1 0

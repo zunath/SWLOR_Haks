@@ -108,6 +108,7 @@ _PROFILE_SIGNATURES: dict[tuple[str, str], tuple[tuple[tuple[str, ...], str], ..
 _PRESERVED_MATERIALS: dict[str, tuple[str, list[str]]] = {}
 _NATIVE_ATTACHMENT_MATERIALS: set[str] = set()
 _NATIVE_ATTACHMENT_SOURCES: set[str] = set()
+_SHOULDER_MATERIALS: dict[str, str] = {}
 
 STOCK_MODEL_RESOURCE_TYPE = 2002
 STOCK_KEY_ARCHIVES = (
@@ -1707,6 +1708,11 @@ def native_modular_material_choices(
             choices[selector] = (current_material.lower(), "", [])
             continue
         bitmap = _MATERIAL_BITMAP_ALIASES.get(bitmaps[selector], bitmaps[selector])
+        # Shoulder 019's fixed teeth use the shared bitmap, but each side
+        # needs its own transform. Never restore the global prop material here.
+        if bitmap == "teeth_mat" and current_material in {"sw_sh_l_teeth", "sw_sh_r_teeth"}:
+            choices[selector] = (None, current_material, [])
+            continue
         bitmap = MIRRORED_MATERIAL_PROFILES.get(bitmap, bitmap)
         profile = original_materials.get(bitmap, {})
         lines = list(profile.get("lines", []))
@@ -1753,6 +1759,18 @@ def material_profile_signature(source: str, profile: tuple[str, list[str]] | Non
     return _PROFILE_SIGNATURES[key]
 
 
+def shoulder_material_sides(rows: set[tuple[str, str, tuple[int, ...]]]) -> dict[str, str]:
+    """Follow the final mesh bindings, including scoped aliases. Styles 000-002 are empty."""
+    sides: dict[str, str] = {}
+    for model, material, _ in rows:
+        match = re.fullmatch(r"p[fm][a-z]0_sho([lr])(\d{3})", model)
+        if not match or int(match[2]) < 3:
+            continue
+        if sides.setdefault(material, match[1]) != match[1]:
+            raise ValueError(f"{material}: left and right shoulders need independent materials")
+    return sides
+
+
 def build_model_material_plan(
     entries: dict[str, dict[str, object]],
 ) -> tuple[
@@ -1760,7 +1778,7 @@ def build_model_material_plan(
     dict[Path, dict[str, str]],
     dict[str, str],
 ]:
-    global _NATIVE_ATTACHMENT_MATERIALS, _NATIVE_ATTACHMENT_SOURCES
+    global _NATIVE_ATTACHMENT_MATERIALS, _NATIVE_ATTACHMENT_SOURCES, _SHOULDER_MATERIALS
     models = find_tint_source_models()
     materials = set(entries)
     alias_sources = build_alias_source_lookup(entries)
@@ -1921,6 +1939,7 @@ def build_model_material_plan(
     rows.update(HavocGlowAssets.model_rows(models, read_model_material_bindings))
     _NATIVE_ATTACHMENT_MATERIALS = native_attachment_materials
     _NATIVE_ATTACHMENT_SOURCES = native_attachment_sources
+    _SHOULDER_MATERIALS = shoulder_material_sides(rows)
     return (
         [(model, material, list(layers)) for model, material, layers in sorted(rows)],
         pending_bindings,
@@ -2389,6 +2408,21 @@ def merge_mtr_lines(preferred: list[str], fallback: list[str]) -> list[str]:
     return merged
 
 
+SHOULDER_VERTEX = re.compile(r"^\s*customshaderVS\s+sw_sh_([lr])(_nm)?\s*$", re.IGNORECASE)
+SHOULDER_PARAMETER = re.compile(r"^\s*parameter\s+float\s+swSh[LR](Move|Rotate|Scale)\b", re.IGNORECASE)
+
+
+def unwrap_shoulder(lines: list[str]) -> tuple[str | None, list[str]]:
+    """Keep the transform local to its MTR, out of shared palette/profile signatures."""
+    for index, line in enumerate(lines):
+        match = SHOULDER_VERTEX.match(line)
+        if match:
+            lines = lines.copy()
+            lines[index] = "customshaderVS vslit_sm_nm" if match[2] else "customshaderVS vslit_sm"
+            return match[1].lower(), [item for item in lines if not SHOULDER_PARAMETER.match(item)]
+    return None, lines
+
+
 def uses_mapped_shader(lines: list[str]) -> bool:
     """Whether an authored/generated material still carries real mapped inputs.
 
@@ -2408,7 +2442,7 @@ def uses_mapped_shader(lines: list[str]) -> bool:
         if re.match(r"^renderhint\s+NormalAndSpecMapped\b", stripped, re.IGNORECASE):
             return True
         vertex_match = re.match(r"^customshaderVS\s+(\S+)", stripped, re.IGNORECASE)
-        if vertex_match and vertex_match.group(1).lower() not in {"vslit_sm", "vslit_sm_nm"}:
+        if vertex_match and vertex_match.group(1).lower() not in {"vslit_sm", "vslit_sm_nm", "sw_sh_l", "sw_sh_r"}:
             return True
     return False
 
@@ -2473,6 +2507,8 @@ def tint_material_text(
     source_material = source_material or material
     smooth_edges = source_material.lower() in SMOOTH_TINT_MATERIALS
     generated_lines = path.read_text(encoding="utf-8-sig").splitlines() if path.exists() else []
+    shoulder, generated_lines = unwrap_shoulder(generated_lines)
+    shoulder = _SHOULDER_MATERIALS.get(material.lower(), shoulder)
     source_paths = source_mtr_paths(source_material)
     source_mtr_lines = (
         source_paths[-1].read_text(encoding="utf-8-sig").splitlines()
@@ -2486,7 +2522,7 @@ def tint_material_text(
     if not source_lines and source_material != material:
         generated_source = mtr_path(source_material)
         if generated_source.exists():
-            source_lines = generated_source.read_text(encoding="utf-8-sig").splitlines()
+            _, source_lines = unwrap_shoulder(generated_source.read_text(encoding="utf-8-sig").splitlines())
     original_lines = merge_mtr_lines(source_lines, generated_lines)
     diffuse_texture = authored_diffuse_texture(source_material)
     if diffuse_texture != "plt_white" and profile is None:
@@ -2593,6 +2629,20 @@ def tint_material_text(
         lines.append(f"texture9 {texture9_alpha}")
         lines.append("parameter float useTexture9Alpha 1.0")
     lines.extend(PROGFX_COAT_LINES)
+    if shoulder and not keep_palette_specular_maps:
+        # A scoped alias can have a different lighting profile from its source.
+        # Wrap its final stock vertex shader after selecting the fragment shader.
+        for index, line in enumerate(lines):
+            if re.match(r"^\s*customshaderVS\b", line, re.IGNORECASE):
+                stock = re.fullmatch(r"\s*customshaderVS\s+vslit_sm(_nm)?\s*", line, re.IGNORECASE)
+                if not stock:
+                    raise ValueError(f"{material}: cannot apply shoulder adjustments to {line}")
+                lines[index] = f"customshaderVS sw_sh_{shoulder}" + ("_nm" if stock[1] else "")
+                break
+        prefix = "swSh" + shoulder.upper()
+        lines.extend((f"parameter float {prefix}Move 0 0 0 1",
+                      f"parameter float {prefix}Rotate 0 0 0 0",
+                      f"parameter float {prefix}Scale 1 1 1 0"))
     return "\n".join(line.rstrip() for line in lines).strip() + "\n"
 
 
@@ -3190,7 +3240,10 @@ def synchronize_model_material_aliases(
         else:
             entry.pop("aliases", None)
 
-    for alias, source in sorted(active_aliases.items()):
+    # A full conversion can write source MTRs before planning bindings. Refresh
+    # the canonical shoulders with their final side as well as scoped aliases.
+    shoulder_sources = {name: name for name in _SHOULDER_MATERIALS if name in entries}
+    for alias, source in sorted((active_aliases | shoulder_sources).items()):
         entry = entries[source]
         update_mtr(
             mtr_path(alias),
