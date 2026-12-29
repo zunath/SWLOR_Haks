@@ -4,6 +4,7 @@
 from pathlib import Path
 import hashlib
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -199,7 +200,7 @@ class BaseBodyPaletteTests(unittest.TestCase):
             yield (read(node + 32, 32), mesh + g.MESH_TEXTURE0_OFFSET, read(mesh + g.MESH_TEXTURE0_OFFSET),
                    read(mesh + g.MESH_MATERIAL_NAME_OFFSET), bool(content & 0x40))
 
-    def test_neck012_artwork_mesh_shows_authored_respirator_on_every_playable_body(self):
+    def test_neck012_respirator_shows_its_undyed_artwork_on_every_playable_body(self):
         # Every neck 012 model shares one skinned respirator mesh whose UVs fit the
         # authored p?h0_neck012 art; the legacy PLT atlas is an unrelated torso skin.
         # The male human mesh was exported with bitmap "pmh0_neck012.001" and the
@@ -222,10 +223,60 @@ class BaseBodyPaletteTests(unittest.TestCase):
                         if skinned
                     ]
                     self.assertEqual(len(skins), 1)
+                    self.assertEqual(skins[0], "ad_fh_neck012" if gender == "f" else "ad_mh_mask012")
                     text = g.mtr_path(skins[0]).read_text().lower()
                     self.assertIn(f"texture0 p{gender}h0_neck012\n", text)
                     self.assertIn("parameter float useauthoreddiffuse 1.0\n", text)
-                    self.assertIn((model, skins[0], "0"), catalog)
+                    # The server writes skin, hair and tattoo colors to every material of a
+                    # creature, so an exact RGB skin once recolored the whole respirator.
+                    # Its selector must be an equipment layer, and tintmap.2da must not
+                    # offer the material, or the armor's own dye would reach it instead.
+                    mask = re.search(r"^texture7 (\S+)$", text, re.MULTILINE).group(1)
+                    layers = set(g.decode_dds_layers(g.tint_directory(mask) / f"{mask}.dds", 4, 4).flat)
+                    self.assertEqual(len(layers), 1)
+                    self.assertTrue(layers.isdisjoint({0, 1, 8, 9}), layers)
+                    self.assertFalse([row for row in catalog if row[:2] == (model, skins[0])])
+
+    def test_neck012_throats_keep_their_materials_and_dye_layers(self):
+        # The bare throat is a separate mesh. Five bodies draw it with the skin color.
+        # The other three are pinned to what they draw today, so that changing them is
+        # deliberate: the half-orc throats sample Cloth 2, and the male human throat
+        # draws the respirator's raster, recolored by an exact RGB skin. The respirator
+        # beside it must not take the skin, so the two use different materials. The throat
+        # keeps the name ad_mh_neck012: a saved color is stored under its material's name,
+        # so a new name would drop the colors players already saved for it.
+        from CoplanarFaces import binary_meshes
+        female, male = "pfh0_n_ne_86150b", "pmh0_n_ne_d4bef5"
+        expected = {
+            "pfh0": (female, 0), "pfe0": (female, 0), "pfd0": (female, 0), "pfo0": (female, 5),
+            "pmh0": ("ad_mh_neck012", 0), "pme0": (male, 0), "pmd0": (male, 0), "pmo0": (male, 5),
+        }
+        models = g.find_active_models()
+        entries = g.load_source_manifest()
+        catalog = {tuple(line.split()[1:4]) for line in g.OUTPUT_2DA.read_text().splitlines()[3:]}
+        for body, (material, layer) in expected.items():
+            model = f"{body}_neck012"
+            with self.subTest(model=model):
+                data = models[model].read_bytes()
+                bound = [name for node, _, _, name, _ in self.mesh_materials(models[model], data)
+                         if "neck001g" in node]
+                self.assertEqual(bound, [material])
+                text = g.mtr_path(material).read_text()
+                authored = material == "ad_mh_neck012"
+                self.assertIn((model, material, "0" if authored else "0,5"), catalog)
+                self.assertEqual("parameter float useAuthoredDiffuse 1.0\n" in text, authored)
+                self.assertIn(f"texture0 {'pmh0_neck012' if authored else 'plt_white'}\n", text)
+                mask = re.search(r"^texture7 (\S+)$", text, re.MULTILINE).group(1)
+                entry = next(e for e in entries.values() if e["texture"] == mask)
+                width, height = entry["width"], entry["height"]
+                layers = g.decode_dds_layers(g.tint_directory(mask) / f"{mask}.dds", width, height)
+                throat, = [mesh for mesh in binary_meshes(data) if "neck001g" in mesh.name]
+                # Vertices, edge midpoints and centre of every face, in texels.
+                corners = throat.uvs[np.array(throat.faces)] % 1
+                weights = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [.5, .5, 0], [0, .5, .5], [.5, 0, .5], [1 / 3] * 3])
+                points = np.einsum("wc,fcd->fwd", weights, corners).reshape(-1, 2)
+                sampled = layers[(points[:, 1] * height).astype(int), (points[:, 0] * width).astype(int)]
+                self.assertEqual(set(sampled.tolist()), {layer})
 
     def test_authored_controls_do_not_replace_shared_legacy_palette_sources(self):
         from GenerateAuthoredDiffuseTintMaps import SOURCES, validate
