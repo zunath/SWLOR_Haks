@@ -1,0 +1,22 @@
+#MAXMODEL ASCII
+# model: zlc_x94_chair
+# Invisible chair seat: a use point at the seat centre, and the non-walkable footprint of zlc_x94 for chair models
+# that have no walkmesh of their own. For a seat on a model that is already solid (bar stools), use zlc_x94_stool.
+node trimesh zlc_x94_wg
+  parent zlc_x94_chair_pwk
+  position 0 0 0
+  orientation 0 0 0 0
+  verts 4
+    -0.446981 -0.396382 0
+    0.612159 -0.396382 0
+    -0.446981 0.577671 0
+    0.612159 0.577671 0
+  faces 2
+    2 0 3  1  0 0 0  7
+    1 3 0  1  0 0 0  7
+endnode
+node dummy air_pwk_use01
+  parent zlc_x94_chair_pwk
+  position 0 -0.05 0
+  orientation 0 0 0 0
+endnode

@@ -17,7 +17,8 @@ import unittest
 import numpy as np
 
 import GenerateTintMapAssets as g
-from TestTintShaderMaterials import OpenGL, MaterialTest, ADAPTER, STANDARD, stock_material
+from TestTintShaderMaterials import (OpenGL, MaterialTest, ADAPTER, STANDARD, stock_material,
+                                     client_parameter, encode_custom_rgb)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -116,9 +117,7 @@ void main() { gl_Position = gl_Vertex; vVertexTexCoords = testUV; }
                 # Pure black background, bone-colored metal, contrasting eye insets.
                 rgb = ((230, 215, 170) if layer in (2, 3) else
                        (160, 40, 20) if layer == 5 else (0, 0, 0))
-                packed = rgb[0] * 65536 + rgb[1] * 256 + rgb[2]
-                value = (1 + packed / 8388608 if packed < 8388608
-                         else 2 + (packed - 8388608) / 4194304)
+                value = client_parameter(encode_custom_rgb(rgb))
             self.scalar(row, value)
 
     def test_shipped_mask_edges_match_resolved_color_filtering(self):
