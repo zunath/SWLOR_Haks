@@ -743,6 +743,13 @@ def fragment_shaders(lines: list[str]) -> set[str]:
     }
 
 
+def offered_layers(source_material: str, entry: dict[str, object]) -> list[int]:
+    """The layers tintmap.2da offers for dyeing, which can be fewer than the mask holds."""
+    if source_material.lower() in UNDYED_AUTHORED_SOURCES:
+        return []
+    return [int(layer) for layer in entry["layers"]]
+
+
 def tint_fragment_shader(
     source_material: str,
     lines: list[str],
@@ -1895,8 +1902,9 @@ def build_model_material_plan(
             for current in current_materials:
                 desired_bindings.setdefault(path, {})[str(current)] = material
 
-        layers = tuple(int(layer) for layer in entries[source]["layers"])
-        rows.add((model, material, layers))
+        layers = tuple(offered_layers(source, entries[source]))
+        if layers:
+            rows.add((model, material, layers))
         if record["native_attachment"]:
             native_attachment_materials.add(material)
             native_attachment_sources.add(source)
@@ -2440,6 +2448,10 @@ AUTHORED_DIFFUSE_SOURCES = {
     "pfh0_neck012": "ad_fh_neck012",
     "pmh0_neck012": "ad_mh_neck012",
 }
+# The respirator always shows its artwork. The server writes skin, hair and tattoo
+# colors to every material of a creature, so its selector uses an equipment layer,
+# and tintmap.2da must not list that layer or the armor's dye would reach the mask.
+UNDYED_AUTHORED_SOURCES = frozenset({"ad_fh_neck012", "ad_mh_neck012"})
 _AUTHORED_DIFFUSE_TEXTURES = None
 
 

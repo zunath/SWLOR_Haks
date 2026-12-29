@@ -7,10 +7,13 @@ MAPPED_GLOW_MATERIALS = frozenset(
     f'{gender}0_fore{side}282' for gender in ('pmh', 'pfh') for side in ('l', 'r')
 )
 EMISSIVE_TINT_LAYERS = {'troopbracer': [7]}
-# Undyed Havoc materials that still take ProgFX coats. progfxcoat.2da lists each
-# model that binds one, so the server can write the coat to it.
+# Undyed materials that still take ProgFX coats: the Havoc lamp box and the neck 12
+# respirator. progfxcoat.2da lists each model that binds one, so the server can
+# write the coat to it.
 COAT_ONLY_MATERIALS = {
     'havoc_box': tuple(f'p{gender}{race}0_chest316' for gender in 'fm' for race in 'deho'),
+    'ad_fh_neck012': tuple(f'pf{race}0_neck012' for race in 'deho'),
+    'ad_mh_neck012': tuple(f'pm{race}0_neck012' for race in 'deho'),
 }
 
 
@@ -55,7 +58,7 @@ def validate(root: Path):
         if line.strip()
     ]
     if sorted(coat_rows) != expected_rows:
-        errors.append('progfxcoat.2da does not list exactly the coat-only Havoc materials')
+        errors.append('progfxcoat.2da does not list exactly the coat-only materials')
     for name in ('fs_hav_emit', 'fs_hav_dev', 'fs_hav_static'):
         if not (root/'sw_shader'/f'{name}.shd').exists():
             errors.append(f'Havoc glow shader missing: {name}')

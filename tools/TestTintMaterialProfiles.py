@@ -4,6 +4,7 @@
 from pathlib import Path
 import hashlib
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -199,7 +200,7 @@ class BaseBodyPaletteTests(unittest.TestCase):
             yield (read(node + 32, 32), mesh + g.MESH_TEXTURE0_OFFSET, read(mesh + g.MESH_TEXTURE0_OFFSET),
                    read(mesh + g.MESH_MATERIAL_NAME_OFFSET), bool(content & 0x40))
 
-    def test_neck012_artwork_mesh_shows_authored_respirator_on_every_playable_body(self):
+    def test_neck012_respirator_shows_its_undyed_artwork_on_every_playable_body(self):
         # Every neck 012 model shares one skinned respirator mesh whose UVs fit the
         # authored p?h0_neck012 art; the legacy PLT atlas is an unrelated torso skin.
         # The male human mesh was exported with bitmap "pmh0_neck012.001" and the
@@ -225,7 +226,15 @@ class BaseBodyPaletteTests(unittest.TestCase):
                     text = g.mtr_path(skins[0]).read_text().lower()
                     self.assertIn(f"texture0 p{gender}h0_neck012\n", text)
                     self.assertIn("parameter float useauthoreddiffuse 1.0\n", text)
-                    self.assertIn((model, skins[0], "0"), catalog)
+                    # The server writes skin, hair and tattoo colors to every material of a
+                    # creature, so an exact RGB skin once recolored the whole respirator.
+                    # Its selector must be an equipment layer, and tintmap.2da must not
+                    # offer the material, or the armor's own dye would reach it instead.
+                    mask = re.search(r"^texture7 (\S+)$", text, re.MULTILINE).group(1)
+                    layers = set(g.decode_dds_layers(g.tint_directory(mask) / f"{mask}.dds", 4, 4).flat)
+                    self.assertEqual(len(layers), 1)
+                    self.assertTrue(layers.isdisjoint({0, 1, 8, 9}), layers)
+                    self.assertFalse([row for row in catalog if row[:2] == (model, skins[0])])
 
     def test_authored_controls_do_not_replace_shared_legacy_palette_sources(self):
         from GenerateAuthoredDiffuseTintMaps import SOURCES, validate

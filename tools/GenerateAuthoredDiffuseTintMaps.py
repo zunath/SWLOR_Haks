@@ -2,6 +2,8 @@
 
 The original diffuse supplies full-resolution detail and default colors. A
 uniform selector supplies the one meaningful RGB channel, never the stale PLT.
+The necks take no dye at all: their selector is an equipment layer that
+tintmap.2da does not offer (UNDYED_AUTHORED_SOURCES in GenerateTintMapAssets.py).
 """
 import hashlib
 
@@ -11,8 +13,8 @@ import GenerateTintMapAssets as g
 
 SOURCES = {
     "helm_101": ("sw_pt_helm/helm_101.dds", 4),
-    "pfh0_neck012": ("sw_pt_neck/pfh0_neck012.dds", 0),
-    "pmh0_neck012": ("sw_pt_neck/pmh0_neck012.dds", 0),
+    "pfh0_neck012": ("sw_pt_neck/pfh0_neck012.dds", 4),
+    "pmh0_neck012": ("sw_pt_neck/pmh0_neck012.dds", 4),
 }
 
 

@@ -44,7 +44,7 @@ class HavocGlowTests(unittest.TestCase):
         root=Path(__file__).resolve().parents[1]
         for material,models in glow.COAT_ONLY_MATERIALS.items():
             for model in models:
-                bindings=tint.read_model_material_bindings(root/'sw_pt_chest'/f'{model}.mdl')
+                bindings=tint.read_model_material_bindings(next(root.glob(f'sw_pt_*/{model}.mdl')))
                 self.assertIn(material,{bound for _,bound in bindings},model)
 
     def test_static_chest_shader_takes_the_coat_and_keeps_the_lamp(self):
