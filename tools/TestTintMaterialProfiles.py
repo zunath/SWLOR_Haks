@@ -240,12 +240,13 @@ class BaseBodyPaletteTests(unittest.TestCase):
         # The bare throat is a separate mesh. Five bodies draw it with the skin color.
         # The other three are pinned to what they draw today, so that changing them is
         # deliberate: the half-orc throats sample Cloth 2, and the male human throat
-        # is bound to the undyed respirator material.
+        # draws the respirator's raster, recolored by an exact RGB skin. It needs its own
+        # material for that, because the respirator beside it must not take the skin.
         from CoplanarFaces import binary_meshes
         female, male = "pfh0_n_ne_86150b", "pmh0_n_ne_d4bef5"
         expected = {
             "pfh0": (female, 0), "pfe0": (female, 0), "pfd0": (female, 0), "pfo0": (female, 5),
-            "pmh0": ("ad_mh_neck012", None), "pme0": (male, 0), "pmd0": (male, 0), "pmo0": (male, 5),
+            "pmh0": ("ad_mh_throat012", 0), "pme0": (male, 0), "pmd0": (male, 0), "pmo0": (male, 5),
         }
         models = g.find_active_models()
         entries = g.load_source_manifest()
@@ -257,10 +258,12 @@ class BaseBodyPaletteTests(unittest.TestCase):
                 bound = [name for node, _, _, name, _ in self.mesh_materials(models[model], data)
                          if "neck001g" in node]
                 self.assertEqual(bound, [material])
-                if layer is None:
-                    continue
-                self.assertIn((model, material, "0,5"), catalog)
-                mask = re.search(r"^texture7 (\S+)$", g.mtr_path(material).read_text(), re.MULTILINE).group(1)
+                text = g.mtr_path(material).read_text()
+                authored = material == "ad_mh_throat012"
+                self.assertIn((model, material, "0" if authored else "0,5"), catalog)
+                self.assertEqual("parameter float useAuthoredDiffuse 1.0\n" in text, authored)
+                self.assertIn(f"texture0 {'pmh0_neck012' if authored else 'plt_white'}\n", text)
+                mask = re.search(r"^texture7 (\S+)$", text, re.MULTILINE).group(1)
                 entry = next(e for e in entries.values() if e["texture"] == mask)
                 width, height = entry["width"], entry["height"]
                 layers = g.decode_dds_layers(g.tint_directory(mask) / f"{mask}.dds", width, height)
