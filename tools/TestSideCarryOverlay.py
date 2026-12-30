@@ -75,6 +75,15 @@ class SideCarryOverlayTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, f"skeleton: .*/{bone}"):
                     carry.validate_overlays(bytes(renamed), self.recipes)
 
+    def test_a_rotation_that_is_not_a_number_is_rejected(self):
+        broken = bytearray(self.installed)
+        value = next(node for node in self.recipes[carry.SIDE].nodes if node.name == "lbicep_g").rotation[1][0]
+        packed = struct.pack("<4f", *value)
+        self.assertEqual(self.installed.count(packed), 1)
+        struct.pack_into("<f", broken, self.installed.index(packed), float("nan"))
+        with self.assertRaisesRegex(ValueError, "motion differs.*lbicep_g"):
+            carry.validate_overlays(bytes(broken), self.recipes)
+
 
 if __name__ == "__main__":
     unittest.main()

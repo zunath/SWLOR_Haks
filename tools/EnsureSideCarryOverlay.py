@@ -147,8 +147,9 @@ def validate_overlays(data, wanted):
             if not inherited and skeleton.get(expected.name) != expected.part:
                 raise ValueError(f"Bone does not match the skeleton: {name}/{expected.name}")
             stored = node[3].get(ROTATION)
+            # "not <=" rather than ">", so that a NaN fails too.
             if set(node[3]) != ({ROTATION} if expected.rotation else set()) or stored and any(
-                    abs(a - b) > 1e-6 for left, right in zip((stored[0], *stored[1]),
+                    not abs(a - b) <= 1e-6 for left, right in zip((stored[0], *stored[1]),
                                                              (expected.rotation[0], *expected.rotation[1]), strict=True)
                     for a, b in zip(left, right, strict=True)):
                 raise ValueError(f"The motion differs from its recipe: {name}/{expected.name}")
