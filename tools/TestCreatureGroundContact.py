@@ -457,8 +457,9 @@ class HoldLayerTests(unittest.TestCase):
         self.assertEqual(ground.held_legs("kwi", {"walk": legs, "pause1": legs}, legs), [])
 
     def test_the_layers_the_client_keeps_are_checked(self):
-        for clip in ("plpause1", "xbowr", "torchl", "sw_nohold", "walk_swordr", "walk_swordl", "walk_shieldl",
-                     "walk_bowl", "run_swordr", "run_swordl", "run_shieldl", "run_bowl"):
+        for clip in ("plpause1", "xbowr", "torchl", "sw_nohold", "sw_case_side", "sw_case_walk", "sw_case_run",
+                     "walk_swordr", "walk_swordl", "walk_shieldl", "walk_bowl", "run_swordr", "run_swordl", "run_shieldl",
+                     "run_bowl"):
             self.assertIn(clip, ground.HOLD_LAYERS)
 
     def test_the_listed_humanoid_creatures_keep_their_legs_out_of_their_layers(self):
