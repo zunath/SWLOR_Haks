@@ -65,6 +65,16 @@ class SideCarryOverlayTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             carry.validate_overlays(bytes(moved), self.recipes)
 
+    def test_a_body_bone_missing_from_the_skeleton_is_rejected(self):
+        self.assertFalse(carry.CLOAK & {node[0] for node in Model(self.installed).nodes})
+        for bone in ("lbicep_g", "rforearm_g"):
+            with self.subTest(bone):
+                renamed = bytearray(self.installed)
+                node = next(node for node in Model(self.installed).nodes if node[0] == bone)
+                renamed[node[4]+32:node[4]+64] = b"other_g".ljust(32, b"\0")
+                with self.assertRaisesRegex(ValueError, f"skeleton: .*/{bone}"):
+                    carry.validate_overlays(bytes(renamed), self.recipes)
+
 
 if __name__ == "__main__":
     unittest.main()

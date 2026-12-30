@@ -35,6 +35,7 @@ SOURCE = mdl.ROOT / "sw_cr_creature" / "a_ba.mdl"
 MANIFEST = mdl.ROOT / "tools" / "RobeRgbModels.json"
 ROTATION = 20
 LEFT_ARM = {"lbicep_g", "lforearm_g", "lforearm", "lhand_g", "lhand"}
+CLOAK = {"cloak_g", "cl1_fg", "cr1_fg", *(f"{row}{index}_g" for row in ("cl", "cm", "cr") for index in range(1, 5))}
 # (bone, part ID, rotation), root first. The arm hangs a little away from the hip, so that the case
 # stays upright and beside the leg on every playable body, standing, running and in the ready stances.
 CHAIN = (
@@ -141,7 +142,9 @@ def validate_overlays(data, wanted):
         if [(node[0], node[2], node[1]) for node in nodes] != [node[:3] for node in clip.nodes]:
             raise ValueError(f"Unexpected bones: {name}")
         for node, expected in zip(nodes, clip.nodes):
-            if skeleton.get(expected.name, expected.part) != expected.part:
+            # The cloak bones belong to the wearer's cloak, not to a body, so this bank does not list them.
+            inherited = expected.name in CLOAK and expected.name not in skeleton
+            if not inherited and skeleton.get(expected.name) != expected.part:
                 raise ValueError(f"Bone does not match the skeleton: {name}/{expected.name}")
             stored = node[3].get(ROTATION)
             if set(node[3]) != ({ROTATION} if expected.rotation else set()) or stored and any(
