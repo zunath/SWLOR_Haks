@@ -53,8 +53,9 @@ the rest) instead of the creature clips, so those are the ones measured for it.
 
 Such a creature also carries a holding layer while it holds something: plpause1 for a polearm, two-handed or double
 weapon, xbowr for a rifle, torchl for a torch, and walk_/run_ swordr, swordl, shieldl or bowl while it moves with a
-sword, shield or bow (sw_nohold stands in for plpause1 during named playback). The client plays the layer over every
-other clip, the walk and run included, and it overrides every node the layer keys. So for these models:
+sword, shield or bow (sw_nohold stands in for plpause1 during named playback, sw_case_side for torchl with a briefcase).
+The client plays the layer over every other clip, the walk and run included, and it overrides every node the layer keys.
+So for these models:
 
   hold   a holding layer keys a foot (a bone that carries skin touching the ground at rest) or a node between a foot
          and the node all the feet hang from (a shin, a thigh): the legs freeze while the creature glides along. A
@@ -105,7 +106,7 @@ HUMANOID_ATTACK = (tuple(f"{hold}{strike}" for hold in HOLDS for strike in ("clo
                    + ("nwkickl", "nwkickr", "nwkicks"))
 HUMANOID_IDLE = ("pause1", "pause2", "plpause1") + tuple(f"{hold}ready{side}" for hold in HOLDS for side in "rl")
 # Layers the client keeps on a creature of model type F while it holds something, over every other clip.
-HOLD_LAYERS = (("plpause1", "xbowr", "torchl", "sw_nohold")
+HOLD_LAYERS = (("plpause1", "xbowr", "torchl", "sw_nohold", "sw_case_side", "sw_case_walk", "sw_case_run")
                + tuple(f"{move}_{hold}" for move in ("walk", "run") for hold in ("swordr", "swordl", "shieldl", "bowl")))
 APPEARANCE = HAKS / "sw_2da" / "appearance.2da"
 FRAMES_PER_SECOND = 30
