@@ -1,6 +1,10 @@
 """Racial part refits must pick the native palette donor and tolerate later tint rebinding."""
+import hashlib
+import io
 from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 import GenerateRacialPartVariants as variants
 import GenerateTintMapAssets as tint
@@ -33,6 +37,46 @@ class DonorTests(unittest.TestCase):
 
 
 class CheckTests(unittest.TestCase):
+    def test_check_rejects_apply_only_filter(self):
+        for target in ('pfd0_chest096', 'pfd0_belt096'):
+            with (
+                self.subTest(target=target),
+                patch('sys.argv', ['variants', '--check', '--only', target]),
+                patch('sys.stderr', new_callable=io.StringIO) as stderr,
+            ):
+                with self.assertRaises(SystemExit) as error:
+                    variants.main()
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn('--only requires --apply', stderr.getvalue())
+
+    def test_authored_fit_and_donor_must_match_before_regeneration(self):
+        target, donor = 'pmd0_chest096', 'pmh0_chest096'
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            path = folder / f'{target}.mdl'
+            path.write_bytes(b'hand fitted')
+            donor_path = folder / f'{donor}.mdl'
+            donor_path.write_bytes(b'original donor')
+            resources = variants.Resources.__new__(variants.Resources)
+            resources.active = {target: path, donor: donor_path}
+            resources.stock = {}
+            resources.cache = {}
+            record = {'donor': donor, 'donorSha256': hashlib.sha256(donor_path.read_bytes()).hexdigest(),
+                      'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+            manifest = {'targets': [], 'outputs': {}, 'authored': {target: record}}
+            with patch.object(variants, 'output_path', return_value=path):
+                variants.check_authored(manifest, resources)
+                donor_path.write_bytes(b'modified donor')
+                resources.cache.clear()
+                with self.assertRaisesRegex(ValueError, 'authored donor changed'):
+                    variants.check_authored(manifest, resources)
+                path.write_bytes(b'generic refit')
+                with self.assertRaisesRegex(ValueError, 'authored model changed'):
+                    variants.check_authored(manifest, resources)
+                manifest['targets'].append(target)
+                with self.assertRaisesRegex(ValueError, 'listed for regeneration'):
+                    variants.check_authored(manifest, resources)
+
     def test_only_material_names_may_differ_from_the_refit(self):
         path = tint.find_active_models()['pmh0_shinr198']
         data = path.read_bytes()

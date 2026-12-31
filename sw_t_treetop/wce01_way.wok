@@ -1,0 +1,28 @@
+# Rewritten by CleanModels 3 Version 3.5.1 Sun Apr 15 04:22:31 2018
+#MAXWALKMESH  ASCII
+beginwalkmeshgeom wce01_way
+node aabb wok
+  parent wce01_way
+  position 0 0 0
+  bitmap NULL
+  orientation 0 0 0 0
+  wirecolor 0.337255 0.337255 0.337255
+  ambient 0 0 0
+  diffuse 0.6 0.34 0.16
+  specular 0 0 0
+  shininess 10
+  render 0
+  shadow 0
+  verts 4
+    -5 -5 2.2
+    5 -5 2.2
+    -5 5 2.2
+    5 5 2.2
+  faces 2
+    2 0 3 1 0 0 0 4
+    1 3 0 1 0 0 0 4
+  aabb     -5 -5 2.2 5 5 2.2 -1
+    -5 -5 2.2 5 5 2.2 0
+    -5 -5 2.2 5 5 2.2 1
+endnode
+endwalkmeshgeom wce01_way
