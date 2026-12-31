@@ -30,6 +30,7 @@ class MaterialProfileTests(unittest.TestCase):
             ("_MTR_PATHS_BY_RESREF", {}), ("_SOURCE_MTR_PATHS_BY_RESREF", {}),
             ("_PROFILE_SIGNATURES", {}), ("_PROFILE_ALIASES", {}), ("_PRESERVED_MATERIALS", {}),
             ("OUTPUT_MTR_DIRECTORY", self.output), ("_NATIVE_MODULAR_PALETTES", set()),
+            ("_SHOULDER_MATERIALS", {}),
         ):
             mock = patch.object(g, name, value)
             mock.start()
@@ -42,6 +43,66 @@ class MaterialProfileTests(unittest.TestCase):
 
     def choices(self, path):
         return g.native_modular_material_choices(path, {"pmh0_shinl249": {"layers": [7]}})
+
+    def test_shoulder_wrappers_follow_final_normal_body_bindings_only(self):
+        rows = {("pfh0_shol003", "plain_alias", (2,)), ("pmh0_shor019", "mapped", (2,)),
+                ("pmh2_shol003", "large", (2,)), ("pmh0_shol002", "empty", (2,)),
+                ("pfh0_shinl003", "shin", (2,))}
+        g._SHOULDER_MATERIALS = g.shoulder_material_sides(rows)
+        self.assertEqual(g._SHOULDER_MATERIALS, {"plain_alias": "l", "mapped": "r"})
+        with self.assertRaisesRegex(ValueError, "independent"):
+            g.shoulder_material_sides(rows | {("pfh0_shor003", "plain_alias", (2,))})
+        for material, side, suffix, inputs in (("mapped", "r", "_nm", ["texture1 pad_n"]),
+                                               ("plain_alias", "l", "", [])):
+            with self.subTest(material=material):
+                path = self.output / f"{material}.mtr"
+                profile = (material, inputs)
+                text = g.tint_material_text(path, material, "mask", 64, 64, "mapped", profile)
+                self.assertIn(f"customshaderVS sw_sh_{side}{suffix}\n", text)
+                self.assertIn(f"customshaderFS fs_plt_tinter{suffix}\n", text)
+                self.assertEqual(text.count("parameter float swSh"), 3)
+                for field in ("Move 0 0 0 1", "Rotate 0 0 0 0", "Scale 1 1 1 0"):
+                    self.assertIn(f"parameter float swSh{side.upper()}{field}\n", text)
+                path.write_text(text)
+                self.assertEqual(g.check_tint_mtr_structure(path), [])
+                self.assertEqual(g.tint_material_text(path, material, "mask", 64, 64, "mapped", profile), text)
+
+    def test_fresh_shoulder_source_gets_its_final_side_without_becoming_an_alias(self):
+        entries = {"pmh0_shol003": {"texture": "mask", "width": 16, "height": 16}}
+        g._SHOULDER_MATERIALS = {"pmh0_shol003": "l"}
+        with (
+            patch.object(g, "build_model_material_plan", return_value=([], {}, {})),
+            patch.object(g, "refresh_native_attachment_assets"),
+        ):
+            changed, aliases = g.synchronize_model_material_aliases(entries, preserve_legacy_aliases=False)
+        self.assertEqual((changed, aliases), (0, {}))
+        self.assertNotIn("aliases", entries["pmh0_shol003"])
+        self.assertIn("customshaderVS sw_sh_l\n", (self.output / "pmh0_shol003.mtr").read_text())
+
+    def test_shoulder_transform_is_local_to_the_material_and_does_not_rename_aliases(self):
+        path = self.output / "pad.mtr"
+        before = g.material_profile_signature("pad")
+        g._PROFILE_SIGNATURES.clear()
+        g._SHOULDER_MATERIALS = {"pad": "l"}
+        original = g.tint_material_text(path, "pad", "mask", 16, 16)
+        path.write_text(original)
+        self.assertEqual(g.material_profile_signature("pad"), before)
+        self.assertEqual(g.tint_material_text(path, "pad", "mask", 16, 16), original)
+        alias = g.tint_material_text(self.output / "other.mtr", "other", "mask", 16, 16, "pad")
+        self.assertNotIn("sw_sh_", alias)
+        self.assertNotIn("swSh", alias)
+
+    def test_shoulder_teeth_keep_their_side_specific_fixed_material(self):
+        self.profiles["teeth_mat"] = {"lines": ["texture0 teeth"]}
+        for side in "lr":
+            directory = self.root / f"sw_pt_{side}shoul"
+            directory.mkdir()
+            name = f"pmh0_sho{side}019"
+            material = f"sw_sh_{side}_teeth"
+            path = directory / f"{name}.mdl"
+            path.write_text(f"node trimesh {name}\n bitmap teeth_mat\n materialname {material}\nendnode\n")
+            choices = g.native_modular_material_choices(path, {name: {"layers": [7]}})
+            self.assertEqual(choices[f"@node:{name}"][:2], (None, material))
 
     def test_unmapped_bitmap_does_not_inherit_canonical_normal_maps(self):
         (self.output / "pmh0_shinl249.mtr").write_text("texture1 canonical_n\ntexture2 canonical_s\n")

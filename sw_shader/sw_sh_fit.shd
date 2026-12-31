@@ -1,0 +1,70 @@
+// Shoulder-local coordinates, in the existing neutral bind pose.
+#define SHADER_TYPE 1
+#define FOG 1
+#define KEYHOLING 1
+#define ENVIRONMENT_MAP 1
+#define LIGHTING 1
+
+// Preserve the engine's attributes, bone weighting, UV, view and projection logic.
+// Only parameterize the coordinate helper's inputs. Its parameters shadow the
+// vertex attributes inside that helper, leaving all other shader functions intact.
+#define TransformMainCoordinates() swShNativeCoordinates(vec4 vPos, vec3 vNormal, vec3 vTangent)
+#include "inc_transform"
+#undef TransformMainCoordinates
+
+uniform vec4 SW_SH_MOVE;
+uniform vec4 SW_SH_ROTATE;
+uniform vec4 SW_SH_SCALE;
+
+mat3 swShRotation(vec3 degreesXYZ)
+{
+    vec3 a = radians(degreesXYZ);
+    vec3 c = cos(a);
+    vec3 s = sin(a);
+    // Rz * Ry * Rx for NWN's column vectors.
+    return mat3(c.z, s.z, 0.0, -s.z, c.z, 0.0, 0.0, 0.0, 1.0)
+         * mat3(c.y, 0.0, -s.y, 0.0, 1.0, 0.0, s.y, 0.0, c.y)
+         * mat3(1.0, 0.0, 0.0, 0.0, c.x, s.x, 0.0, -s.x, c.x);
+}
+
+vec3 swShUnit(vec3 v)
+{
+    float d = dot(v, v);
+    return d > 0.0 ? v * inversesqrt(d) : vec3(0.0);
+}
+
+void TransformMainCoordinates()
+{
+    vec4 p = vPos;
+    vec3 n = vNormal;
+#if NORMAL_MAP == 1
+    vec3 t = vTangent;
+#else
+    vec3 t = vec3(0.0);
+#endif
+    // Treat absent overrides as neutral. Only positive scales are supported.
+    vec3 scale = vec3(SW_SH_SCALE.x > 0.0 ? SW_SH_SCALE.x : 1.0,
+                      SW_SH_SCALE.y > 0.0 ? SW_SH_SCALE.y : 1.0,
+                      SW_SH_SCALE.z > 0.0 ? SW_SH_SCALE.z : 1.0);
+    float size = SW_SH_MOVE.w > 0.0 ? SW_SH_MOVE.w : 1.0;
+    if (scale != vec3(1.0) || SW_SH_ROTATE.xyz != vec3(0.0))
+    {
+        mat3 rotation = swShRotation(SW_SH_ROTATE.xyz);
+        p.xyz = rotation * (scale * p.xyz);
+        // Transform normals by inverse transpose and tangents by the linear map.
+        // Positive scale preserves the original tangent-space handedness.
+        n = swShUnit(rotation * (n / scale));
+#if NORMAL_MAP == 1
+        t = swShUnit(rotation * (scale * t));
+#endif
+    }
+    p.xyz = p.xyz * size + SW_SH_MOVE.xyz;
+    swShNativeCoordinates(p, n, t);
+}
+
+#include "inc_standard"
+
+void main()
+{
+    ApplyStandardShader();
+}
