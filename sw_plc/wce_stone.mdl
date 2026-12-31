@@ -1,0 +1,11 @@
+#MAXMODEL ASCII
+newmodel wce_stone
+setsupermodel wce_stone NULL
+classification character
+setanimationscale 1
+beginmodelgeom wce_stone
+node dummy wce_stone
+  parent NULL
+endnode
+endmodelgeom wce_stone
+donemodel wce_stone

@@ -1,0 +1,11 @@
+#MAXMODEL ASCII
+newmodel wce_wall15
+setsupermodel wce_wall15 NULL
+classification character
+setanimationscale 1
+beginmodelgeom wce_wall15
+node dummy wce_wall15
+  parent NULL
+endnode
+endmodelgeom wce_wall15
+donemodel wce_wall15

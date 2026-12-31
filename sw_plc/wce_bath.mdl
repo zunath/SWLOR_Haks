@@ -1,0 +1,11 @@
+#MAXMODEL ASCII
+newmodel wce_bath
+setsupermodel wce_bath NULL
+classification character
+setanimationscale 1
+beginmodelgeom wce_bath
+node dummy wce_bath
+  parent NULL
+endnode
+endmodelgeom wce_bath
+donemodel wce_bath
